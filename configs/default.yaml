@@ -1,14 +1,17 @@
 # Tous les chemins de data: sont relatifs à $MJF_DATA_ROOT (hors du repo).
 data:
   videos_dir: raw/video
-  audio_dir: raw/audio
-  annotations_csv: raw/solos_timecodes_split.csv
+  audio_dir: raw/audio   # non utilisé : les .mp4.wav sont de l'AAC illisible, l'audio est lu dans les vidéos
+  annotations_csv: raw/solos_timecodes_split.csv   # colonnes split/fold (scripts/make_splits.ps1)
   features_dir: features
   window_s: 0.5
 
 audio:
   mert: true
+  mert_model: m-a-p/MERT-v1-95M   # ou m-a-p/MERT-v1-330M
+  mert_revision: 12af15fef9d0ac838c3f475bfbbf26d2060dd4f5   # commit HF figé (null = dernière version)
   panns: true
+  panns_context_s: 2.0   # extrait vu par Cnn14 autour de chaque fenêtre de 0,5 s
 
 video:
   fps: 10
@@ -21,4 +24,5 @@ model:
   modality_dropout: 0.3
 
 split:
-  stratify_by: [decade, genre]
+  # Découpage déjà calculé dans annotations_csv (groupé par concert, stratifié par période).
+  val_fold: 0   # fold de dev utilisé en validation ; null = tout le dev en train

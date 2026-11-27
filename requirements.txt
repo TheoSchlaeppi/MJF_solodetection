@@ -1,0 +1,8 @@
+numpy
+pyyaml
+torch
+torchaudio
+transformers>=4.38,<5   # le code de MERT ne renvoie pas les hidden_states avec transformers 5
+nnAudio          # requis par le code distant de MERT-v1
+librosa          # chargement + rééchantillonnage audio
+pytest

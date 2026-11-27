@@ -29,6 +29,10 @@ def _read_dotenv(key: str) -> str | None:
     return None
 
 
+# Modèles Hugging Face téléchargés dans le projet (.cache/ est ignoré par git), pas dans ~/.cache.
+os.environ.setdefault("HF_HOME", str(REPO_ROOT / ".cache" / "huggingface"))
+
+
 def data_root() -> Path:
     """Racine du dataset (voir l'ordre de recherche dans la docstring du module)."""
     value = os.environ.get("MJF_DATA_ROOT") or _read_dotenv("MJF_DATA_ROOT")
@@ -47,3 +51,13 @@ def data_root() -> Path:
     if root.is_relative_to(REPO_ROOT):
         raise RuntimeError(f"Le dataset ne doit pas être dans le repo : {root}")
     return root
+
+
+def repo_path(relative: str) -> Path:
+    """Chemin d'un fichier versionné du repo (ex. configs/default.yaml)."""
+    return REPO_ROOT / relative
+
+
+def feature_file(features_dir: Path, extractor: str, media_filename: str) -> Path:
+    """Fichier .npz des features d'un enregistrement, ex. features/mert/MERT-v1-95M/<nom de la vidéo>.npz."""
+    return features_dir / extractor / (Path(media_filename).stem + ".npz")
