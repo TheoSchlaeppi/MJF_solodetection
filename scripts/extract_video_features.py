@@ -29,7 +29,7 @@ os.environ.setdefault("YOLO_CONFIG_DIR", str(REPO_ROOT / "outputs" / "ultralytic
 
 import yaml  # noqa: E402
 
-from solodetection.features.video.pose_tracking import save_tracks, track_video  # noqa: E402
+from solodetection.features.video.pose_tracking import TRACKERS, save_tracks, track_video  # noqa: E402
 from solodetection.utils.paths import data_root  # noqa: E402
 
 
@@ -46,6 +46,8 @@ def main() -> int:
     p.add_argument("--video", help="ne traiter que cette vidéo (nom de fichier)")
     p.add_argument("--limit", type=int, help="ne traiter que les N premières vidéos")
     p.add_argument("--model", default="yolo11n-pose.pt", help="yolo11n-pose.pt (rapide) ou yolo11s-pose.pt")
+    p.add_argument("--tracker", default="bytetrack", choices=sorted(TRACKERS),
+                   help="bytetrack (rapide) ou botsort (suit mieux si la caméra bouge, plus lent)")
     p.add_argument("--imgsz", type=int, default=640)
     p.add_argument("--device", default="cpu", help="cpu, ou 0 pour le premier GPU NVIDIA")
     p.add_argument("--overwrite", action="store_true")
@@ -61,7 +63,8 @@ def main() -> int:
     if args.limit:
         names = names[: args.limit]
 
-    print(f"{len(names)} vidéo(s) | {fps:g} img/s | modèle {args.model} | device {args.device}")
+    print(f"{len(names)} vidéo(s) | {fps:g} img/s | modèle {args.model} | tracker {args.tracker} | "
+          f"device {args.device}")
     done = skipped = 0
     failed: list[tuple[str, str]] = []
     for i, name in enumerate(names, 1):
@@ -76,7 +79,8 @@ def main() -> int:
         print(f"[{i}/{len(names)}] {name}")
         t0 = time.time()
         try:
-            data = track_video(src, model_name=args.model, target_fps=fps, imgsz=args.imgsz, device=args.device)
+            data = track_video(src, model_name=args.model, target_fps=fps, tracker=args.tracker,
+                               imgsz=args.imgsz, device=args.device)
         except Exception as e:  # une vidéo cassée ne doit pas arrêter tout le lot
             failed.append((name, f"{type(e).__name__}: {e}"))
             continue

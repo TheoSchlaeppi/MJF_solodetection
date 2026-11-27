@@ -34,7 +34,9 @@ os.environ.setdefault("YOLO_CONFIG_DIR", str(REPO_ROOT / "outputs" / "ultralytic
 import cv2  # noqa: E402
 import yaml  # noqa: E402
 
-from solodetection.features.video.pose_tracking import frame_stride, probe_video  # noqa: E402
+from solodetection.features.video.pose_tracking import (  # noqa: E402
+    TRACK_CONF, TRACKERS, frame_stride, probe_video, tracker_config,
+)
 from solodetection.utils.paths import data_root  # noqa: E402
 
 WINDOW = "MJF - YOLO-Pose + ByteTrack  (espace: pause, fleches: +/-10 s, q: quitter)"
@@ -63,8 +65,11 @@ def main() -> int:
     p.add_argument("--start", type=float, default=0.0, help="commencer à t secondes")
     p.add_argument("--model", default="yolo11n-pose.pt")
     p.add_argument("--imgsz", type=int, default=640)
-    p.add_argument("--conf", type=float, default=0.25)
+    p.add_argument("--conf", type=float, default=None,
+                   help=f"seuil de détection (défaut : {TRACK_CONF} avec suivi, 0.25 avec --no-track)")
     p.add_argument("--device", default="cpu")
+    p.add_argument("--tracker", default="bytetrack", choices=sorted(TRACKERS),
+                   help="bytetrack (rapide) ou botsort (suit mieux si la caméra bouge, plus lent)")
     p.add_argument("--no-track", action="store_true", help="YOLO-Pose seul (pas d'IDs, pas besoin de lap)")
     p.add_argument("--save", action="store_true", help="enregistrer la vidéo annotée dans features/pose_vis/")
     p.add_argument("--max-width", type=int, default=1280, help="largeur max de la fenêtre")
@@ -94,6 +99,8 @@ def main() -> int:
 
     from ultralytics import YOLO
 
+    conf = args.conf if args.conf is not None else (0.25 if args.no_track else TRACK_CONF)
+    tracker = None if args.no_track else tracker_config(args.tracker)
     info = probe_video(src)
     stride = frame_stride(info.fps, float(cfg["video"]["fps"]))
     model = YOLO(args.model)
@@ -109,7 +116,8 @@ def main() -> int:
         print(f"Enregistrement : {out}")
 
     print(f"{name}\n{info.width}x{info.height}, {info.fps:.1f} fps -> 1 image sur {stride} | "
-          f"{'YOLO-Pose seul' if args.no_track else 'YOLO-Pose + ByteTrack'} | {args.model} | {args.device}")
+          f"{'YOLO-Pose seul' if args.no_track else 'YOLO-Pose + ' + args.tracker} | conf {conf} | "
+          f"{args.model} | {args.device}")
 
     cv2.namedWindow(WINDOW, cv2.WINDOW_NORMAL)
     scale = min(1.0, args.max_width / max(info.width, 1))
@@ -126,10 +134,10 @@ def main() -> int:
                 for _ in range(stride - 1):  # sauter les images non analysées
                     cap.grab()
                 if args.no_track:
-                    res = model.predict(frame, imgsz=args.imgsz, conf=args.conf, device=args.device, verbose=False)[0]
+                    res = model.predict(frame, imgsz=args.imgsz, conf=conf, device=args.device, verbose=False)[0]
                 else:
-                    res = model.track(frame, persist=True, tracker="bytetrack.yaml", imgsz=args.imgsz,
-                                      conf=args.conf, device=args.device, verbose=False)[0]
+                    res = model.track(frame, persist=True, tracker=tracker, imgsz=args.imgsz,
+                                      conf=conf, device=args.device, verbose=False)[0]
                 shown = res.plot()  # boîtes + squelettes + IDs dessinés par Ultralytics
                 if writer is not None:
                     writer.write(shown)

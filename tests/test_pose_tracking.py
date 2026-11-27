@@ -87,6 +87,23 @@ def test_concat_and_save_load_roundtrip():
     assert not out.with_suffix(".tmp.npz").exists()
 
 
+def test_tracker_configs_load_in_ultralytics():
+    """Nos configs MJF doivent être acceptées telles quelles par les trackers Ultralytics."""
+    import os
+    os.environ.setdefault("YOLO_AUTOINSTALL", "False")
+    from ultralytics.trackers.track import TRACKER_MAP
+    from ultralytics.utils import YAML, IterableSimpleNamespace
+
+    assert pt.TRACK_CONF <= 0.1  # sinon la 2e passe de ByteTrack ne reçoit rien
+    for name in pt.TRACKERS:
+        cfg = IterableSimpleNamespace(**YAML.load(pt.tracker_config(name)))
+        assert cfg.tracker_type == name
+        assert cfg.track_low_thresh >= pt.TRACK_CONF
+        tracker = TRACKER_MAP[cfg.tracker_type](args=cfg)  # ne doit pas lever d'erreur
+        assert tracker.max_frames_lost == cfg.track_buffer  # compté en images analysées (~10/s)
+    assert pt.tracker_config("custom.yaml") == "custom.yaml"
+
+
 def test_probe_synthetic_video():
     path = TMP / "synthetic.avi"
     _write_synthetic_video(path, n_frames=50, fps=25.0, size=(320, 240))

@@ -11,7 +11,7 @@ pour que les vidéos de résolutions différentes (1970 vs 2020) soient comparab
 
     frame        (N,)        int32    indice de l'image dans la vidéo d'origine
     time_s       (N,)        float32  temps en secondes
-    track_id     (N,)        int32    identifiant ByteTrack (-1 si pas encore confirmé)
+    track_id     (N,)        int32    identifiant de piste (-1 si pas encore confirmé)
     box_xyxyn    (N, 4)      float32  boîte (x1, y1, x2, y2) normalisée
     box_conf     (N,)        float32  confiance de la détection
     kpt_xyn      (N, 17, 2)  float32  points-clés (x, y) normalisés (0 si invisible)
@@ -37,6 +37,27 @@ KEYPOINT_NAMES = (
 N_KPT = len(KEYPOINT_NAMES)
 
 DETECTION_KEYS = ("frame", "time_s", "track_id", "box_xyxyn", "box_conf", "kpt_xyn", "kpt_conf")
+
+# Seuil de détection passé à YOLO quand on suit les personnes. Il doit rester BAS (0.1) :
+# ByteTrack/BoT-SORT utilisent les détections faibles (0.1-0.25) pour prolonger les pistes
+# existantes. Un seuil à 0.25 les supprime et fait changer les IDs dès qu'une détection faiblit.
+TRACK_CONF = 0.1
+
+TRACKERS_DIR = Path(__file__).resolve().parents[4] / "configs" / "trackers"
+TRACKERS = {
+    "bytetrack": TRACKERS_DIR / "bytetrack_mjf.yaml",
+    "botsort": TRACKERS_DIR / "botsort_mjf.yaml",  # + compensation caméra et ré-identification
+}
+
+
+def tracker_config(name: str) -> str:
+    """'bytetrack' / 'botsort' -> fichier de config MJF ; sinon renvoyé tel quel (chemin .yaml)."""
+    path = TRACKERS.get(name)
+    if path is None:
+        return name
+    if not path.is_file():
+        raise FileNotFoundError(f"Config de tracker introuvable : {path}")
+    return str(path)
 
 
 @dataclass(frozen=True)
@@ -137,9 +158,9 @@ def track_video(
     video_path: str | Path,
     model_name: str = "yolo11n-pose.pt",
     target_fps: float = 10.0,
-    tracker: str = "bytetrack.yaml",
+    tracker: str = "bytetrack",
     imgsz: int = 640,
-    conf: float = 0.25,
+    conf: float = TRACK_CONF,
     device: str = "cpu",
     progress: bool = True,
 ) -> dict[str, np.ndarray]:
@@ -153,7 +174,7 @@ def track_video(
     stream = model.track(
         source=str(video_path),
         stream=True,
-        tracker=tracker,
+        tracker=tracker_config(tracker),
         vid_stride=stride,  # Ultralytics lit les images 0, stride, 2*stride, ...
         imgsz=imgsz,
         conf=conf,
