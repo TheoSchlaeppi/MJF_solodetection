@@ -79,6 +79,25 @@ def draw_instruments(img, res, names: list[str], fam_of: dict[str, str]) -> Coun
     return counts
 
 
+def draw_musicians(img, frame, boxes: list, musician, max_persons: int) -> None:
+    """CLIP sur chaque personne (les plus grandes d'abord) ; top-2 labels au-dessus de la boîte."""
+    from solodetection.features.video.instruments import crop_person
+
+    boxes = sorted(boxes, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]), reverse=True)[:max_persons]
+    crops = [crop_person(frame, b) for b in boxes]
+    keep = [(b, c) for b, c in zip(boxes, crops) if c.size and min(c.shape[:2]) >= 16]
+    if not keep:
+        return
+    probs = musician.classify([c for _, c in keep])
+    for (x1, y1, x2, y2), pr in zip([b for b, _ in keep], probs):
+        top = sorted(pr.items(), key=lambda kv: kv[1], reverse=True)[:2]
+        fam = musician.family[top[0][0]]
+        color = FAMILY_COLORS.get(fam, (255, 255, 255))
+        cv2.rectangle(img, (int(x1), int(y1)), (int(x2), int(y2)), color, 1)
+        label = f"{top[0][0]} {top[0][1]:.2f} | {top[1][0]} {top[1][1]:.2f}"
+        put_text(img, label, (int(x1), max(15, int(y1) + 18)), 0.5, color)
+
+
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", default=str(REPO_ROOT / "configs" / "default.yaml"))
@@ -95,6 +114,10 @@ def main() -> int:
     p.add_argument("--device", default="cpu")
     p.add_argument("--prompts", help='remplacer le vocabulaire, ex. "transverse flute,silver flute,guitar"')
     p.add_argument("--with-pose", action="store_true", help="dessiner aussi les squelettes (YOLO-Pose)")
+    p.add_argument("--clip-person", action="store_true",
+                   help="classer chaque musicien avec CLIP (« que joue cette personne ? ») au-dessus de sa tête")
+    p.add_argument("--no-world", action="store_true", help="ne pas lancer YOLO-World (avec --clip-person : plus rapide)")
+    p.add_argument("--max-persons", type=int, default=4, help="nb max de personnes classées par CLIP (les plus grandes)")
     p.add_argument("--save", action="store_true", help="enregistrer la vidéo annotée dans features/instruments_vis/")
     p.add_argument("--max-width", type=int, default=1280)
     args = p.parse_args()
@@ -124,11 +147,15 @@ def main() -> int:
     print("Chargement de YOLO-World et du vocabulaire (CLIP)...")
     prompts = [s.strip() for s in args.prompts.split(",") if s.strip()] if args.prompts else prompt_list()
     fam_of = prompt_to_family()  # un mot-clé inconnu s'affiche dans la famille "autre"
-    world = load_world_model(args.model, prompts)
+    world = None if args.no_world else load_world_model(args.model, prompts)
     pose = None
-    if args.with_pose:
+    if args.with_pose or args.clip_person:
         from ultralytics import YOLO
         pose = YOLO("yolo11n-pose.pt")
+    musician = None
+    if args.clip_person:
+        from solodetection.features.video.instruments import MusicianClassifier
+        musician = MusicianClassifier(device=args.device)
 
     info = probe_video(src)
     stride = frame_stride(info.fps, args.fps)
@@ -161,11 +188,17 @@ def main() -> int:
                 for _ in range(stride - 1):
                     cap.grab()
                 shown = frame.copy()
+                pres = None
                 if pose is not None:
-                    shown = pose.predict(frame, imgsz=args.imgsz, device=args.device, verbose=False)[0].plot(
-                        boxes=False)
-                res = world.predict(frame, imgsz=args.imgsz, conf=args.conf, device=args.device, verbose=False)[0]
-                counts = draw_instruments(shown, res, prompts, fam_of)
+                    pres = pose.predict(frame, imgsz=args.imgsz, device=args.device, verbose=False)[0]
+                    if args.with_pose:
+                        shown = pres.plot(boxes=False)
+                counts: Counter = Counter()
+                if world is not None:
+                    res = world.predict(frame, imgsz=args.imgsz, conf=args.conf, device=args.device, verbose=False)[0]
+                    counts = draw_instruments(shown, res, prompts, fam_of)
+                if musician is not None and pres is not None and pres.boxes is not None and len(pres.boxes):
+                    draw_musicians(shown, frame, pres.boxes.xyxy.tolist(), musician, args.max_persons)
                 if writer is not None:
                     writer.write(shown)
 
