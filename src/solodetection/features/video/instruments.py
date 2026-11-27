@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import numpy as np
+
 # Famille -> mots-clés donnés à YOLO-World (en anglais : c'est la langue de CLIP).
 # Plusieurs mots par famille : YOLO-World reconnaît mieux certains termes que d'autres.
 # Familles alignées sur celles prévues pour les features (6 familles + "autre").
@@ -115,6 +117,24 @@ class MusicianClassifier:
             img = img / img.norm(dim=-1, keepdim=True)
             probs = (100.0 * img @ self.text_emb.T).softmax(dim=-1).cpu().numpy()
         return [dict(zip(self.labels, p.tolist())) for p in probs]
+
+
+# Colonnes de features : 6 familles (les instruments rares -> "autre", pas de colonne).
+FAMILY_COLUMNS = ("saxophone", "cuivres", "guitare", "basse", "claviers", "batterie")
+
+
+def family_probs(probs, labels) -> np.ndarray:
+    """Probas CLIP par label -> [a_un_instrument, p(saxophone), ..., p(batterie)] (7 valeurs).
+
+    a_un_instrument = 1 - p(chanteur) - p(pas d'instrument).
+    """
+    probs = np.asarray(probs, dtype=np.float64).reshape(-1)
+    fam = [MUSICIAN_LABELS.get(str(lab), ("autre",))[0] for lab in labels]
+    out = np.zeros(1 + len(FAMILY_COLUMNS))
+    out[0] = 1.0 - sum(p for p, f in zip(probs, fam) if f == "aucun")
+    for j, col in enumerate(FAMILY_COLUMNS, start=1):
+        out[j] = sum(p for p, f in zip(probs, fam) if f == col)
+    return out
 
 
 def crop_person(frame, xyxy, margin: float = 0.15):

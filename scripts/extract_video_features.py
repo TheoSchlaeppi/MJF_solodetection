@@ -1,13 +1,19 @@
-"""CLI : extraction des features vidéo (pose, cadrage, cinématique) vers le cache.
+"""CLI : extraction des features vidéo (pose, cadrage, cinématique, instruments) vers le cache.
 
-Étape actuelle : YOLO-Pose + ByteTrack -> $MJF_DATA_ROOT/features/pose/<vidéo>.npz
+Pour chaque vidéo :
+  1. YOLO-Pose + tracker (+ cuts, + CLIP si --instruments)
+       -> $MJF_DATA_ROOT/features/pose/<vidéo>.npz     (squelettes bruts, long à calculer)
+  2. vecteur de 24 features toutes les 0,5 s
+       -> $MJF_DATA_ROOT/features/video/<vidéo>.npz    (X : fenêtres x 24, rapide)
 
-Exemples (depuis la racine du repo, environnement conda `mjf` activé) :
-    python scripts/extract_video_features.py --limit 1          # tester sur 1 vidéo
-    python scripts/extract_video_features.py                    # toutes les vidéos du CSV
-    python scripts/extract_video_features.py --video "Ray Bryant - Blues No. 3 - 72PAVM25A112i.v0-fmobile_cut-e004song.mp4"
+Exemples (depuis la racine du repo) :
+    .\\.venv\\python.exe scripts/extract_video_features.py --limit 1                 # tester sur 1 vidéo
+    .\\.venv\\python.exe scripts/extract_video_features.py --instruments             # toutes, avec CLIP
+    .\\.venv\\python.exe scripts/extract_video_features.py --features-only           # recalculer les 24
+                                                                                    # features sans relancer YOLO
 
-Les vidéos déjà traitées sont sautées (relancer reprend où on s'était arrêté) ; --overwrite pour refaire.
+Reprise automatique : une vidéo déjà traitée est sautée. --overwrite pour tout refaire.
+Sans --instruments, les 7 colonnes d'instruments valent 0.
 """
 
 from __future__ import annotations
@@ -29,7 +35,10 @@ os.environ.setdefault("YOLO_CONFIG_DIR", str(REPO_ROOT / "outputs" / "ultralytic
 
 import yaml  # noqa: E402
 
-from solodetection.features.video.pose_tracking import TRACKERS, save_tracks, track_video  # noqa: E402
+from solodetection.features.video.pose_tracking import (  # noqa: E402
+    TRACKERS, load_tracks, save_tracks, track_video,
+)
+from solodetection.features.video.video_features import compute_video_features, save_video_features  # noqa: E402
 from solodetection.utils.paths import data_root  # noqa: E402
 
 
@@ -50,48 +59,74 @@ def main() -> int:
                    help="bytetrack (rapide) ou botsort (suit mieux si la caméra bouge, plus lent)")
     p.add_argument("--imgsz", type=int, default=640)
     p.add_argument("--device", default="cpu", help="cpu, ou 0 pour le premier GPU NVIDIA")
-    p.add_argument("--overwrite", action="store_true")
+    p.add_argument("--instruments", action="store_true",
+                   help="classer la personne principale avec CLIP (~2 img/s) pour les 7 features d'instruments")
+    p.add_argument("--cut-threshold", type=float, default=None, help="seuil de détection des cuts (défaut 0.5)")
+    p.add_argument("--features-only", action="store_true",
+                   help="ne pas lancer YOLO : recalculer les 24 features depuis les squelettes déjà extraits")
+    p.add_argument("--overwrite", action="store_true", help="refaire même si les fichiers existent")
     args = p.parse_args()
 
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     root = data_root()
     videos_dir = root / cfg["data"]["videos_dir"]
-    out_dir = root / cfg["data"]["features_dir"] / "pose"
+    pose_dir = root / cfg["data"]["features_dir"] / "pose"
+    feat_dir = root / cfg["data"]["features_dir"] / "video"
     fps = float(cfg["video"]["fps"])
+    window_s = float(cfg["data"]["window_s"])
 
     names = [args.video] if args.video else list_videos(root / cfg["data"]["annotations_csv"])
     if args.limit:
         names = names[: args.limit]
 
-    print(f"{len(names)} vidéo(s) | {fps:g} img/s | modèle {args.model} | tracker {args.tracker} | "
-          f"device {args.device}")
-    done = skipped = 0
+    classifier = None
+    if args.instruments and not args.features_only:
+        from solodetection.features.video.instruments import MusicianClassifier
+        classifier = MusicianClassifier(device="cpu" if args.device == "cpu" else f"cuda:{args.device}")
+
+    print(f"{len(names)} vidéo(s) | {fps:g} img/s | {args.model} | tracker {args.tracker} | "
+          f"instruments {'CLIP' if classifier else 'non'} | device {args.device}")
+    n_pose = n_feat = skipped = 0
     failed: list[tuple[str, str]] = []
     for i, name in enumerate(names, 1):
-        src = videos_dir / name
-        dst = out_dir / (Path(name).stem + ".npz")
-        if dst.exists() and not args.overwrite:
+        stem = Path(name).stem
+        pose_path, feat_path = pose_dir / f"{stem}.npz", feat_dir / f"{stem}.npz"
+        if feat_path.exists() and not args.overwrite and not args.features_only:
             skipped += 1
             continue
-        if not src.is_file():
-            failed.append((name, "fichier introuvable"))
-            continue
         print(f"[{i}/{len(names)}] {name}")
-        t0 = time.time()
         try:
-            data = track_video(src, model_name=args.model, target_fps=fps, tracker=args.tracker,
-                               imgsz=args.imgsz, device=args.device)
+            # 1. Squelettes : on réutilise le fichier s'il existe déjà.
+            if pose_path.exists() and (args.features_only or not args.overwrite):
+                tracks = load_tracks(pose_path)
+            elif args.features_only:
+                failed.append((name, "pas de squelettes extraits (lancer sans --features-only)"))
+                continue
+            else:
+                src = videos_dir / name
+                if not src.is_file():
+                    failed.append((name, "fichier introuvable"))
+                    continue
+                t0 = time.time()
+                tracks = track_video(src, model_name=args.model, target_fps=fps, tracker=args.tracker,
+                                     imgsz=args.imgsz, device=args.device, cut_threshold=args.cut_threshold,
+                                     musician_classifier=classifier)
+                save_tracks(pose_path, tracks)
+                n_img, dt = len(tracks["frames_analyzed"]), time.time() - t0
+                print(f"    pose : {n_img} images, {len(tracks['frame'])} détections, "
+                      f"{int(tracks['cut'].sum())} cuts, {dt:.0f} s ({n_img / max(dt, 1e-9):.1f} img/s)")
+                n_pose += 1
+
+            # 2. Vecteur de features toutes les 0,5 s.
+            X, cols = compute_video_features(tracks, window_s=window_s)
+            save_video_features(feat_path, X, cols, window_s, has_instruments="inst_probs" in tracks)
+            print(f"    features : {X.shape[0]} fenêtres x {X.shape[1]} features")
+            n_feat += 1
         except Exception as e:  # une vidéo cassée ne doit pas arrêter tout le lot
             failed.append((name, f"{type(e).__name__}: {e}"))
-            continue
-        save_tracks(dst, data)
-        n_img = len(data["frames_analyzed"])
-        dt = time.time() - t0
-        print(f"    {n_img} images, {len(data['frame'])} détections, "
-              f"{len(set(data['track_id'].tolist()) - {-1})} pistes, {dt:.0f} s ({n_img / max(dt, 1e-9):.1f} img/s)")
-        done += 1
 
-    print(f"\nTerminé : {done} traitée(s), {skipped} déjà faite(s), {len(failed)} en échec.")
+    print(f"\nTerminé : {n_pose} pose extraite(s), {n_feat} vecteur(s) de features, "
+          f"{skipped} déjà fait(s), {len(failed)} en échec.")
     for name, why in failed:
         print(f"  ÉCHEC {name} : {why}")
     return 1 if failed else 0

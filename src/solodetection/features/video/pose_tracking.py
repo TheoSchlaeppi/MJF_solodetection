@@ -16,8 +16,12 @@ pour que les vidéos de résolutions différentes (1970 vs 2020) soient comparab
     box_conf     (N,)        float32  confiance de la détection
     kpt_xyn      (N, 17, 2)  float32  points-clés (x, y) normalisés (0 si invisible)
     kpt_conf     (N, 17)     float32  confiance de chaque point-clé
+    shot         (N,)        int32    numéro du plan (incrémenté à chaque cut)
     frames_analyzed (F,)     int32    toutes les images analysées, y compris celles sans
                                       personne détectée (utile pour le cadrage)
+    hist_diff    (F,)        float32  différence de couleur avec l'image analysée précédente
+    cut          (F,)        uint8    1 si un cut est détecté sur cette image
+    inst_*                            (option) classification CLIP de la personne principale
     + métadonnées scalaires : src_fps, width, height, n_frames, stride, model, tracker
 """
 
@@ -151,7 +155,8 @@ def result_to_detections(result, frame_idx: int, fps: float) -> dict[str, np.nda
 def concat_detections(parts: list[dict[str, np.ndarray]]) -> dict[str, np.ndarray]:
     if not parts:
         return _empty_detections()
-    return {k: np.concatenate([p[k] for p in parts], axis=0) for k in DETECTION_KEYS}
+    keys = list(parts[0].keys())
+    return {k: np.concatenate([p[k] for p in parts], axis=0) for k in keys}
 
 
 def track_video(
@@ -163,39 +168,107 @@ def track_video(
     conf: float = TRACK_CONF,
     device: str = "cpu",
     progress: bool = True,
+    cut_threshold: float | None = None,
+    musician_classifier=None,
+    inst_fps: float = 2.0,
 ) -> dict[str, np.ndarray]:
-    """Lance YOLO-Pose + ByteTrack sur une vidéo et renvoie les détections suivies."""
+    """Lance YOLO-Pose + tracker sur une vidéo et renvoie les détections suivies.
+
+    En plus des détections :
+      - détecte les cuts (histogrammes de couleur) et remet le tracker à zéro à chaque cut ;
+        `shot` (numéro de plan) est ajouté à chaque détection ;
+      - si `musician_classifier` (instruments.MusicianClassifier) est fourni, classe la
+        personne principale avec CLIP ~`inst_fps` fois par seconde.
+    """
+    import cv2
     from ultralytics import YOLO
 
+    from .framing import CUT_THRESHOLD, frame_histogram, histogram_distance, select_main
+    from .instruments import crop_person
+
+    cut_threshold = CUT_THRESHOLD if cut_threshold is None else cut_threshold
     info = probe_video(video_path)
     stride = frame_stride(info.fps, target_fps)
+    inst_every = max(1, round((info.fps / stride) / inst_fps))  # 1 image analysée sur inst_every
     model = YOLO(model_name)
+    tracker_cfg = tracker_config(tracker)
 
-    stream = model.track(
-        source=str(video_path),
-        stream=True,
-        tracker=tracker_config(tracker),
-        vid_stride=stride,  # Ultralytics lit les images 0, stride, 2*stride, ...
-        imgsz=imgsz,
-        conf=conf,
-        device=device,
-        persist=True,
-        verbose=False,
-    )
+    cap = cv2.VideoCapture(str(video_path))
+    if not cap.isOpened():
+        raise FileNotFoundError(f"Impossible d'ouvrir la vidéo : {video_path}")
 
     expected = int(np.ceil(info.n_frames / stride)) if info.n_frames > 0 else None
+    bar = None
     if progress:
         from tqdm import tqdm
-        stream = tqdm(stream, total=expected, desc=Path(video_path).name[:40], unit="img")
+        bar = tqdm(total=expected, desc=Path(video_path).name[:40], unit="img")
 
-    parts, analyzed = [], []
-    for k, result in enumerate(stream):
-        frame_idx = k * stride
-        analyzed.append(frame_idx)
-        parts.append(result_to_detections(result, frame_idx, info.fps))
+    parts, analyzed, hist_diff, cuts = [], [], [], []
+    inst_frame, inst_track, inst_shot, inst_probs = [], [], [], []
+    prev_hist, shot, k, frame_idx = None, 0, 0, 0
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            hist = frame_histogram(frame)
+            d = 0.0 if prev_hist is None else histogram_distance(prev_hist, hist)
+            is_cut = prev_hist is not None and d > cut_threshold
+            prev_hist = hist
+            if is_cut:
+                shot += 1
+                # Nouveau plan : on repart à zéro pour ne pas relier deux personnes différentes.
+                trackers = getattr(getattr(model, "predictor", None), "trackers", None)
+                if trackers:
+                    trackers[0].reset()
 
+            result = model.track(frame, persist=True, tracker=tracker_cfg, imgsz=imgsz, conf=conf,
+                                 device=device, verbose=False)[0]
+            det = result_to_detections(result, frame_idx, info.fps)
+            det["shot"] = np.full(len(det["frame"]), shot, np.int32)
+            parts.append(det)
+            analyzed.append(frame_idx)
+            hist_diff.append(d)
+            cuts.append(is_cut)
+
+            if musician_classifier is not None and k % inst_every == 0 and len(det["frame"]):
+                m = select_main(det["box_xyxyn"], det["box_conf"], det["kpt_conf"])
+                if m >= 0:
+                    x1, y1, x2, y2 = det["box_xyxyn"][m] * [info.width, info.height, info.width, info.height]
+                    crop = crop_person(frame, (x1, y1, x2, y2))
+                    if crop.size and min(crop.shape[:2]) >= 16:
+                        p = musician_classifier.classify([crop])[0]
+                        inst_frame.append(frame_idx)
+                        inst_track.append(int(det["track_id"][m]))
+                        inst_shot.append(shot)
+                        inst_probs.append([p[lab] for lab in musician_classifier.labels])
+
+            for _ in range(stride - 1):  # sauter les images non analysées
+                if not cap.grab():
+                    break
+            frame_idx += stride
+            k += 1
+            if bar is not None:
+                bar.update(1)
+    finally:
+        cap.release()
+        if bar is not None:
+            bar.close()
+
+    if not parts:
+        parts = [dict(_empty_detections(), shot=np.zeros(0, np.int32))]
     out = concat_detections(parts)
     out["frames_analyzed"] = np.asarray(analyzed, np.int32)
+    out["hist_diff"] = np.asarray(hist_diff, np.float32)
+    out["cut"] = np.asarray(cuts, np.uint8)
+    out["cut_threshold"] = np.float32(cut_threshold)
+    if musician_classifier is not None:
+        n_lab = len(musician_classifier.labels)
+        out["inst_frame"] = np.asarray(inst_frame, np.int32)
+        out["inst_track_id"] = np.asarray(inst_track, np.int32)
+        out["inst_shot"] = np.asarray(inst_shot, np.int32)
+        out["inst_probs"] = np.asarray(inst_probs, np.float32).reshape(-1, n_lab)
+        out["inst_labels"] = np.asarray(musician_classifier.labels)
     out.update(
         src_fps=np.float32(info.fps),
         width=np.int32(info.width),
