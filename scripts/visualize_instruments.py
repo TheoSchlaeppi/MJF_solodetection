@@ -93,6 +93,7 @@ def main() -> int:
     p.add_argument("--imgsz", type=int, default=640)
     p.add_argument("--conf", type=float, default=0.15, help="seuil de détection (bas : YOLO-World est peu confiant)")
     p.add_argument("--device", default="cpu")
+    p.add_argument("--prompts", help='remplacer le vocabulaire, ex. "transverse flute,silver flute,guitar"')
     p.add_argument("--with-pose", action="store_true", help="dessiner aussi les squelettes (YOLO-Pose)")
     p.add_argument("--save", action="store_true", help="enregistrer la vidéo annotée dans features/instruments_vis/")
     p.add_argument("--max-width", type=int, default=1280)
@@ -121,8 +122,8 @@ def main() -> int:
         return 1
 
     print("Chargement de YOLO-World et du vocabulaire (CLIP)...")
-    prompts = prompt_list()
-    fam_of = prompt_to_family()
+    prompts = [s.strip() for s in args.prompts.split(",") if s.strip()] if args.prompts else prompt_list()
+    fam_of = prompt_to_family()  # un mot-clé inconnu s'affiche dans la famille "autre"
     world = load_world_model(args.model, prompts)
     pose = None
     if args.with_pose:
