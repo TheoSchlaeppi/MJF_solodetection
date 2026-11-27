@@ -1,9 +1,8 @@
-# videos_dir / audio_dir / features_dir : relatifs à $MJF_DATA_ROOT (hors du repo).
-# annotations_csv : relatif à la racine du repo.
+# Tous les chemins de data: sont relatifs à $MJF_DATA_ROOT (hors du repo).
 data:
   videos_dir: raw/video
   audio_dir: raw/audio   # non utilisé : les .mp4.wav sont de l'AAC illisible, l'audio est lu dans les vidéos
-  annotations_csv: annotations/solos_timecodes_split.csv   # colonnes split/fold (scripts/make_splits.ps1)
+  annotations_csv: raw/solos_timecodes_split.csv   # colonnes split/fold (scripts/make_splits.ps1)
   features_dir: features
   window_s: 0.5
 

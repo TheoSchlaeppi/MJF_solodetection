@@ -40,7 +40,8 @@ def find_files(directory: Path, names: list[str]) -> tuple[dict[str, Path], list
 def run_mert(args, cfg: dict) -> None:
     from solodetection.features.audio.mert import MertConfig, MertExtractor, save_embeddings
 
-    recs = load_recordings(repo_path(cfg["data"]["annotations_csv"]))
+    root = data_root()
+    recs = load_recordings(root / cfg["data"]["annotations_csv"])
     if args.split:
         recs = [r for r in recs if r.split == args.split]
     counts = Counter((r.split, r.fold) for r in recs)
@@ -49,7 +50,6 @@ def run_mert(args, cfg: dict) -> None:
 
     # L'audio est lu directement dans les vidéos .mp4 : les .mp4.wav du dataset contiennent
     # de l'AAC copié tel quel dans un conteneur WAV, que ni libsndfile ni ffmpeg ne décodent proprement.
-    root = data_root()
     video_dir = root / cfg["data"]["videos_dir"]
     found, missing = find_files(video_dir, [r.video_filename for r in recs])
     if missing:
