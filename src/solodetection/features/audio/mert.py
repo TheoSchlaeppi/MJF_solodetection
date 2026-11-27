@@ -16,7 +16,6 @@ souvent les plus utiles en MIR).
 
 from __future__ import annotations
 
-import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
@@ -138,13 +137,3 @@ class MertExtractor:
 
     def metadata(self) -> dict:
         return {**asdict(self.cfg), "sr": self.sr, "hop": MERT_HOP}
-
-
-def save_embeddings(path: Path, emb: np.ndarray, meta: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    np.savez(path, emb=emb, meta=json.dumps(meta))
-
-
-def load_embeddings(path: Path) -> tuple[np.ndarray, dict]:
-    with np.load(path) as f:
-        return f["emb"], json.loads(str(f["meta"]))

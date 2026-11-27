@@ -11,6 +11,7 @@ audio:
   mert_model: m-a-p/MERT-v1-95M   # ou m-a-p/MERT-v1-330M
   mert_revision: 12af15fef9d0ac838c3f475bfbbf26d2060dd4f5   # commit HF figé (null = dernière version)
   panns: true
+  panns_context_s: 2.0   # extrait vu par Cnn14 autour de chaque fenêtre de 0,5 s
 
 video:
   fps: 10
