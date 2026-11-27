@@ -39,3 +39,8 @@ def data_root() -> Path:
 def repo_path(relative: str) -> Path:
     """Chemin d'un fichier versionné (ex. annotations/solos_timecodes.csv)."""
     return REPO_ROOT / relative
+
+
+def feature_file(features_dir: Path, extractor: str, audio_filename: str) -> Path:
+    """Fichier .npz des features d'un enregistrement, ex. features/mert/MERT-v1-95M/<nom>.npz."""
+    return features_dir / extractor / (Path(audio_filename).stem + ".npz")

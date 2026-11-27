@@ -3,7 +3,7 @@
 data:
   videos_dir: raw/videos
   audio_dir: raw/audio
-  annotations_csv: annotations/solos_timecodes.csv
+  annotations_csv: annotations/solos_timecodes_split.csv   # colonnes split/fold (scripts/make_splits.ps1)
   features_dir: features
   window_s: 0.5
 
@@ -23,4 +23,5 @@ model:
   modality_dropout: 0.3
 
 split:
-  stratify_by: [decade, genre]
+  # Découpage déjà calculé dans annotations_csv (groupé par concert, stratifié par période).
+  val_fold: 0   # fold de dev utilisé en validation ; null = tout le dev en train
