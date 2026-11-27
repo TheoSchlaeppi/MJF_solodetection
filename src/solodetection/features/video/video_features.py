@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import numpy as np
 
+from .. import windowing
 from .framing import box_area, select_main, valid_persons
 from .instruments import FAMILY_COLUMNS, family_probs
 from .kinematics import MOVING_SPEED, per_detection_kinematics, track_keys
@@ -51,12 +52,17 @@ MAX_ZOOM_RATE = 5.0
 NO_MAIN = np.iinfo(np.int64).min
 
 
-def n_windows(tracks: dict, window_s: float = 0.5) -> int:
+def video_duration_s(tracks: dict) -> float:
     fps = float(tracks["src_fps"])
     n_frames = int(tracks["n_frames"])
     if n_frames <= 0 and len(tracks["frames_analyzed"]):
         n_frames = int(tracks["frames_analyzed"][-1]) + 1
-    return max(1, int(np.ceil(n_frames / fps / window_s)))
+    return n_frames / fps
+
+
+def n_windows(tracks: dict, window_s: float = 0.5) -> int:
+    """Même grille que l'audio (features/windowing.py) : la fenêtre k couvre [k*w, (k+1)*w)."""
+    return windowing.n_windows(video_duration_s(tracks), window_s)
 
 
 def _window_mean(values: np.ndarray, win: np.ndarray, T: int) -> np.ndarray:
@@ -185,15 +191,17 @@ def compute_video_features(tracks: dict, window_s: float = 0.5) -> tuple[np.ndar
     return X, list(FEATURE_NAMES)
 
 
-def save_video_features(path, X: np.ndarray, names: list[str], window_s: float, has_instruments: bool) -> None:
-    from pathlib import Path
-
-    path = Path(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".tmp.npz")
-    np.savez_compressed(
-        tmp, X=X, names=np.asarray(names), window_s=np.float32(window_s),
-        t_start=(np.arange(len(X)) * window_s).astype(np.float32),
-        has_instruments=np.bool_(has_instruments),
-    )
-    tmp.replace(path)
+def video_metadata(tracks: dict, names: list[str], window_s: float) -> dict:
+    """Métadonnées JSON enregistrées avec X (même convention que les extracteurs audio)."""
+    return {
+        "extractor": "video",
+        "feature_names": list(names),
+        "window_s": float(window_s),
+        "duration_s": video_duration_s(tracks),
+        "has_instruments": bool("inst_probs" in tracks),
+        "pose_model": str(tracks.get("model", "")),
+        "tracker": str(tracks.get("tracker", "")),
+        "src_fps": float(tracks["src_fps"]),
+        "stride": int(tracks.get("stride", 1)),
+        "cut_threshold": float(tracks.get("cut_threshold", np.nan)),
+    }

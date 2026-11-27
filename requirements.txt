@@ -6,3 +6,11 @@ transformers>=4.38,<5   # le code de MERT ne renvoie pas les hidden_states avec 
 nnAudio          # requis par le code distant de MERT-v1
 librosa          # chargement + rééchantillonnage audio
 pytest
+
+# --- Vidéo : YOLO-Pose + ByteTrack, cuts, CLIP (features/video/) ---
+ultralytics>=8.4,<9   # YOLO-Pose, ByteTrack / BoT-SORT, YOLO-World
+opencv-python         # lecture vidéo + fenêtres des visualiseurs (pas la version -headless)
+lap>=0.5.12           # association des pistes (ByteTrack)
+tqdm
+pillow
+clip @ git+https://github.com/ultralytics/CLIP.git   # CLIP : classer les musiciens, vocabulaire de YOLO-World

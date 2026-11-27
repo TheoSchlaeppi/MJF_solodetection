@@ -38,20 +38,20 @@ import yaml  # noqa: E402
 from solodetection.features.video.pose_tracking import (  # noqa: E402
     TRACKERS, load_tracks, save_tracks, track_video,
 )
-from solodetection.features.video.video_features import compute_video_features, save_video_features  # noqa: E402
-from solodetection.utils.paths import data_root  # noqa: E402
+from solodetection.features.store import save_features  # noqa: E402
+from solodetection.features.video.video_features import compute_video_features, video_metadata  # noqa: E402
+from solodetection.utils.paths import data_root, feature_file, repo_path  # noqa: E402
 
 
-def list_videos(csv_path: Path) -> list[str]:
-    """Noms de fichiers vidéo uniques, dans l'ordre du CSV."""
+def list_videos(csv_path: Path) -> dict[str, str]:
+    """{nom de fichier vidéo: recording_key}, vidéos uniques dans l'ordre du CSV."""
     with open(csv_path, encoding="utf-8-sig", newline="") as f:
-        names = [row["video_filename"] for row in csv.DictReader(f)]
-    return list(dict.fromkeys(names))
+        return {row["video_filename"]: row["recording_key"] for row in csv.DictReader(f)}
 
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--config", default=str(REPO_ROOT / "configs" / "default.yaml"))
+    p.add_argument("--config", default=str(repo_path("configs/default.yaml")))
     p.add_argument("--video", help="ne traiter que cette vidéo (nom de fichier)")
     p.add_argument("--limit", type=int, help="ne traiter que les N premières vidéos")
     p.add_argument("--model", default="yolo11n-pose.pt", help="yolo11n-pose.pt (rapide) ou yolo11s-pose.pt")
@@ -70,12 +70,12 @@ def main() -> int:
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
     root = data_root()
     videos_dir = root / cfg["data"]["videos_dir"]
-    pose_dir = root / cfg["data"]["features_dir"] / "pose"
-    feat_dir = root / cfg["data"]["features_dir"] / "video"
+    features_dir = root / cfg["data"]["features_dir"]
     fps = float(cfg["video"]["fps"])
     window_s = float(cfg["data"]["window_s"])
 
-    names = [args.video] if args.video else list_videos(root / cfg["data"]["annotations_csv"])
+    keys = list_videos(root / cfg["data"]["annotations_csv"])
+    names = [args.video] if args.video else list(keys)
     if args.limit:
         names = names[: args.limit]
 
@@ -89,8 +89,9 @@ def main() -> int:
     n_pose = n_feat = skipped = 0
     failed: list[tuple[str, str]] = []
     for i, name in enumerate(names, 1):
-        stem = Path(name).stem
-        pose_path, feat_path = pose_dir / f"{stem}.npz", feat_dir / f"{stem}.npz"
+        # Même convention que l'audio : features/<extracteur>/<nom de la vidéo>.npz
+        pose_path = feature_file(features_dir, "pose", name)
+        feat_path = feature_file(features_dir, "video", name)
         if feat_path.exists() and not args.overwrite and not args.features_only:
             skipped += 1
             continue
@@ -119,7 +120,8 @@ def main() -> int:
 
             # 2. Vecteur de features toutes les 0,5 s.
             X, cols = compute_video_features(tracks, window_s=window_s)
-            save_video_features(feat_path, X, cols, window_s, has_instruments="inst_probs" in tracks)
+            meta = {**video_metadata(tracks, cols, window_s), "source": name, "recording_key": keys.get(name, "")}
+            save_features(feat_path, {"X": X}, meta)
             print(f"    features : {X.shape[0]} fenêtres x {X.shape[1]} features")
             n_feat += 1
         except Exception as e:  # une vidéo cassée ne doit pas arrêter tout le lot
