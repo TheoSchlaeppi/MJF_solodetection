@@ -1,0 +1,25 @@
+# videos_dir / audio_dir / features_dir : relatifs à $MJF_DATA_ROOT (hors du repo).
+# annotations_csv : relatif à la racine du repo.
+data:
+  videos_dir: raw/videos
+  audio_dir: raw/audio
+  annotations_csv: annotations/solos_timecodes.csv
+  features_dir: features
+  window_s: 0.5
+
+audio:
+  mert: true
+  panns: true
+
+video:
+  fps: 10
+  pose_tracking: true
+  yolo_world: false
+
+model:
+  temporal: bigru   # bigru | tcn
+  proj_dim: 64
+  modality_dropout: 0.3
+
+split:
+  stratify_by: [decade, genre]

@@ -21,6 +21,7 @@ src/solodetection/
   training/         boucle d'entraînement
   evaluation/       métriques par fenêtre et par segment
   utils/paths.py    résolution de $MJF_DATA_ROOT
+annotations/        CSV des timecodes de solos (versionné)
 notebooks/          exploration
 tests/              tests sur données synthétiques
 outputs/            checkpoints, logs (non versionné)
@@ -29,12 +30,14 @@ reports/            figures et rapport
 
 ## Données
 
-Le dataset n'est **pas** dans ce repo et ne doit jamais y être ajouté.
+Les labels (timecodes des solos) sont dans `annotations/solos_timecodes.csv`, versionné dans le repo.
+
+Les vidéos et l'audio ne sont **pas** dans ce repo et ne doivent jamais y être ajoutés.
 Copier `.env.example` en `.env` et définir `MJF_DATA_ROOT` (chemin absolu, hors du repo). Arborescence attendue :
 
 ```
 $MJF_DATA_ROOT/
   raw/videos/         vidéos de concerts
-  raw/annotations/    annotations des solos
+  raw/audio/          pistes audio
   features/           cache des features extraites (généré par scripts/)
 ```
