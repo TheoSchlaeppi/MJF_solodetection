@@ -24,6 +24,8 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 # Ne jamais laisser Ultralytics installer des paquets tout seul.
 os.environ.setdefault("YOLO_AUTOINSTALL", "False")
+# Réglages Ultralytics dans le repo (outputs/, non versionné) plutôt que dans AppData.
+os.environ.setdefault("YOLO_CONFIG_DIR", str(REPO_ROOT / "outputs" / "ultralytics"))
 
 import yaml  # noqa: E402
 
