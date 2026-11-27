@@ -1,0 +1,8 @@
+numpy
+pyyaml
+torch
+torchaudio
+transformers>=4.38
+nnAudio          # requis par le code distant de MERT-v1
+librosa          # chargement + rééchantillonnage audio
+pytest

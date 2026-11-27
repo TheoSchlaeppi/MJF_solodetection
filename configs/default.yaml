@@ -9,6 +9,7 @@ data:
 
 audio:
   mert: true
+  mert_model: m-a-p/MERT-v1-95M   # ou m-a-p/MERT-v1-330M
   panns: true
 
 video:

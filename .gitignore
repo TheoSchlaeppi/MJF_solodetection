@@ -224,8 +224,8 @@ __marimo__/
 
 # ===== MJF_solodetection : données et artefacts =====
 # Le dataset vit HORS du repo ($MJF_DATA_ROOT). Filet de sécurité au cas où :
-data/
-datasets/
+/data/
+/datasets/
 *.mp4
 *.mkv
 *.mov
