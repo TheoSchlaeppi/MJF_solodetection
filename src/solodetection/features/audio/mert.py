@@ -22,6 +22,7 @@ from pathlib import Path
 
 import numpy as np
 
+from solodetection.features.audio.io import load_audio
 from solodetection.features.windowing import DEFAULT_WINDOW_S, n_windows
 
 MERT_SR = 24_000
@@ -90,10 +91,7 @@ class MertExtractor:
         self.model.to(self.device).eval()
 
     def load_audio(self, path: str | Path) -> np.ndarray:
-        import librosa
-
-        wav, _ = librosa.load(str(path), sr=self.sr, mono=True)
-        return wav.astype(np.float32)
+        return load_audio(path, self.sr)
 
     def _embed_segment(self, seg: np.ndarray) -> np.ndarray:
         """(n_samples,) -> (T, L, D) avec les couches sélectionnées."""
