@@ -38,7 +38,8 @@ Arborescence attendue :
 ```
 $MJF_DATA_ROOT/
   raw/video/          vidéos de concerts
-  raw/audio/          pistes audio
+  raw/audio/          pistes audio (.wav)
+  raw/solos_timecodes_split.csv   annotations + split train/val/test (copie de annotations/)
   features/           cache des features extraites (généré par scripts/)
 ```
 
