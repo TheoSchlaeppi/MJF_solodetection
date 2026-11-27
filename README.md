@@ -37,7 +37,7 @@ Copier `.env.example` en `.env` et définir `MJF_DATA_ROOT` (chemin absolu, hors
 
 ```
 $MJF_DATA_ROOT/
-  raw/videos/         vidéos de concerts
+  raw/video/          vidéos de concerts
   raw/audio/          pistes audio
   features/           cache des features extraites (généré par scripts/)
 ```
