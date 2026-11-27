@@ -46,3 +46,16 @@ def test_unreadable_file_raises(tmp_path):
     path.write_bytes(b"not audio at all")
     with pytest.raises(RuntimeError):
         load_audio_ffmpeg(path, 24_000)
+
+
+def test_decoding_errors_are_not_silent(tmp_path):
+    """Un fichier AAC dont le flux est corrompu : ffmpeg sort parfois avec 0, on doit quand même échouer."""
+    path = tmp_path / "corrupt.aac"
+    _make(path, ["-c:a", "aac", "-f", "adts"], seconds=3)
+    data = bytearray(path.read_bytes())
+    rng = np.random.default_rng(0)
+    for i in rng.integers(200, len(data), size=400):
+        data[i] ^= 0xFF
+    path.write_bytes(bytes(data))
+    with pytest.raises(RuntimeError):
+        load_audio_ffmpeg(path, 24_000)

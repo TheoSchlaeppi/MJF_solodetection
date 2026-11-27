@@ -24,8 +24,13 @@ def load_audio_ffmpeg(path: str | Path, sr: int) -> np.ndarray:
         "-f", "f32le", "-acodec", "pcm_f32le", "pipe:1",
     ]
     proc = subprocess.run(cmd, capture_output=True, check=False)
-    if proc.returncode != 0:
-        raise RuntimeError(f"ffmpeg n'a pas pu décoder {path}:\n{proc.stderr.decode(errors='replace')}")
+    # ffmpeg peut sortir avec le code 0 après des erreurs de décodage et produire du bruit :
+    # avec -v error, tout message sur stderr est une erreur, donc on refuse le fichier.
+    errors = proc.stderr.decode(errors="replace").strip()
+    if proc.returncode != 0 or errors:
+        lines = errors.splitlines()
+        shown = "\n".join(lines[:10]) + (f"\n... ({len(lines) - 10} lignes de plus)" if len(lines) > 10 else "")
+        raise RuntimeError(f"ffmpeg n'a pas pu décoder proprement {path}:\n{shown}")
     wav = np.frombuffer(proc.stdout, dtype=np.float32)
     if wav.size == 0:
         raise RuntimeError(f"ffmpeg n'a produit aucun échantillon pour {path}")
