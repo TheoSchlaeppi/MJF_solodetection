@@ -28,11 +28,14 @@ from solodetection.features.windowing import DEFAULT_WINDOW_S, n_windows
 MERT_SR = 24_000
 MERT_HOP = 320  # produit des strides du CNN d'entrée -> 75 trames/s
 DEFAULT_MODEL = "m-a-p/MERT-v1-95M"
+# Version figée du dépôt HF (poids + code distant) pour la reproductibilité.
+DEFAULT_REVISION = "12af15fef9d0ac838c3f475bfbbf26d2060dd4f5"
 
 
 @dataclass
 class MertConfig:
     model_name: str = DEFAULT_MODEL
+    revision: str | None = DEFAULT_REVISION  # None = dernière version du dépôt
     window_s: float = DEFAULT_WINDOW_S
     chunk_s: float = 10.0
     context_s: float = 2.5
@@ -84,10 +87,12 @@ class MertExtractor:
         self.torch = torch
         self.device = self.cfg.device or ("cuda" if torch.cuda.is_available() else "cpu")
         self.processor = Wav2Vec2FeatureExtractor.from_pretrained(
-            self.cfg.model_name, trust_remote_code=True
+            self.cfg.model_name, revision=self.cfg.revision, trust_remote_code=True
         )
         self.sr = getattr(self.processor, "sampling_rate", MERT_SR)
-        self.model = AutoModel.from_pretrained(self.cfg.model_name, trust_remote_code=True)
+        self.model = AutoModel.from_pretrained(
+            self.cfg.model_name, revision=self.cfg.revision, trust_remote_code=True
+        )
         self.model.to(self.device).eval()
 
     def load_audio(self, path: str | Path) -> np.ndarray:

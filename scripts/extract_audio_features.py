@@ -67,6 +67,7 @@ def run_mert(args, cfg: dict) -> None:
 
     mert_cfg = MertConfig(
         model_name=args.model,
+        revision=cfg["audio"].get("mert_revision") if args.model == cfg["audio"]["mert_model"] else None,
         window_s=cfg["data"]["window_s"],
         chunk_s=args.chunk_s,
         device=args.device,
