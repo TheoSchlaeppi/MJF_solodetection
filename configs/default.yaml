@@ -2,7 +2,7 @@
 # annotations_csv : relatif à la racine du repo.
 data:
   videos_dir: raw/videos
-  audio_dir: raw/audio
+  audio_dir: raw/audio   # non utilisé : les .mp4.wav sont de l'AAC illisible, l'audio est lu dans les vidéos
   annotations_csv: annotations/solos_timecodes_split.csv   # colonnes split/fold (scripts/make_splits.ps1)
   features_dir: features
   window_s: 0.5

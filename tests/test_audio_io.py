@@ -59,3 +59,18 @@ def test_decoding_errors_are_not_silent(tmp_path):
     path.write_bytes(bytes(data))
     with pytest.raises(RuntimeError):
         load_audio_ffmpeg(path, 24_000)
+
+
+def test_audio_track_of_a_video(tmp_path):
+    """L'audio est lu directement dans une vidéo .mp4 (piste vidéo ignorée)."""
+    path = tmp_path / "concert.mp4"
+    subprocess.run(
+        ["ffmpeg", "-v", "error", "-nostdin", "-y",
+         "-f", "lavfi", "-i", "testsrc=size=64x64:rate=10:duration=2",
+         "-f", "lavfi", "-i", "sine=frequency=440:sample_rate=48000:duration=2",
+         "-c:v", "mpeg4", "-c:a", "aac", "-ac", "2", "-shortest", str(path)],
+        check=True,
+    )
+    wav = load_audio(path, 24_000)
+    assert abs(len(wav) / 24_000 - 2.0) < 0.1
+    assert np.abs(wav).max() > 0.1

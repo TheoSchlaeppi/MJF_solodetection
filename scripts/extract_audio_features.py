@@ -1,8 +1,10 @@
 """CLI : extraction des features audio vers le cache $MJF_DATA_ROOT/<features_dir>/.
 
-La liste des fichiers vient du CSV d'annotations (colonne audio_filename) : on
-n'extrait que les enregistrements labellisés. Les features sont indépendantes du
-découpage train/val/test, qui est appliqué plus tard à l'entraînement.
+La liste des fichiers vient du CSV d'annotations (colonne video_filename) : on
+n'extrait que les enregistrements labellisés, et l'audio est lu directement dans
+les vidéos .mp4. Les features sont indépendantes du découpage train/val/test,
+qui est appliqué plus tard à l'entraînement. Un fichier en échec n'arrête pas
+l'extraction : la liste des échecs est affichée à la fin.
 
 Exemple :
     python scripts/extract_audio_features.py --extractor mert --limit 1
@@ -20,8 +22,8 @@ from solodetection.utils.config import load_config
 from solodetection.utils.paths import data_root, feature_file, repo_path
 
 
-def find_audio_files(audio_dir: Path, names: list[str]) -> tuple[dict[str, Path], list[str]]:
-    """Associe chaque audio_filename du CSV à un fichier sous audio_dir (sous-dossiers compris).
+def find_files(directory: Path, names: list[str]) -> tuple[dict[str, Path], list[str]]:
+    """Associe chaque nom de fichier du CSV à un fichier sous `directory` (sous-dossiers compris).
 
     Les noms sont comparés en forme Unicode NFC : un même accent peut être encodé
     différemment selon l'OS qui a créé le fichier (macOS écrit souvent en NFD).
@@ -29,7 +31,7 @@ def find_audio_files(audio_dir: Path, names: list[str]) -> tuple[dict[str, Path]
     def norm(s: str) -> str:
         return unicodedata.normalize("NFC", s)
 
-    index = {norm(p.name): p for p in audio_dir.rglob("*") if p.is_file()} if audio_dir.is_dir() else {}
+    index = {norm(p.name): p for p in directory.rglob("*") if p.is_file()} if directory.is_dir() else {}
     found = {n: index[norm(n)] for n in names if norm(n) in index}
     missing = [n for n in names if norm(n) not in index]
     return found, missing
@@ -45,19 +47,21 @@ def run_mert(args, cfg: dict) -> None:
     print(f"{len(recs)} enregistrements dans le CSV :",
           ", ".join(f"{s}{'' if f is None else f' f{f}'}={n}" for (s, f), n in sorted(counts.items(), key=str)))
 
+    # L'audio est lu directement dans les vidéos .mp4 : les .mp4.wav du dataset contiennent
+    # de l'AAC copié tel quel dans un conteneur WAV, que ni libsndfile ni ffmpeg ne décodent proprement.
     root = data_root()
-    audio_dir = root / cfg["data"]["audio_dir"]
-    found, missing = find_audio_files(audio_dir, [r.audio_filename for r in recs])
+    video_dir = root / cfg["data"]["videos_dir"]
+    found, missing = find_files(video_dir, [r.video_filename for r in recs])
     if missing:
-        print(f"ATTENTION : {len(missing)} fichiers du CSV introuvables dans {audio_dir} :")
+        print(f"ATTENTION : {len(missing)} vidéos du CSV introuvables dans {video_dir} :")
         for name in missing:
             print(f"  - {name}")
-    recs = [r for r in recs if r.audio_filename in found]
+    recs = [r for r in recs if r.video_filename in found]
     if not recs:
-        n_files = sum(1 for p in audio_dir.rglob("*") if p.is_file()) if audio_dir.is_dir() else 0
-        where = f"{n_files} fichiers dans {audio_dir}" if audio_dir.is_dir() else f"{audio_dir} n'existe pas"
-        raise SystemExit(f"Aucun fichier audio du CSV trouvé ({where}). "
-                         f"Vérifier MJF_DATA_ROOT dans .env et audio_dir dans {args.config}.")
+        n_files = sum(1 for p in video_dir.rglob("*") if p.is_file()) if video_dir.is_dir() else 0
+        where = f"{n_files} fichiers dans {video_dir}" if video_dir.is_dir() else f"{video_dir} n'existe pas"
+        raise SystemExit(f"Aucune vidéo du CSV trouvée ({where}). "
+                         f"Vérifier MJF_DATA_ROOT dans .env et videos_dir dans {args.config}.")
     if args.limit:
         recs = recs[: args.limit]
 
@@ -72,16 +76,28 @@ def run_mert(args, cfg: dict) -> None:
 
     extractor = MertExtractor(mert_cfg)
     print(f"Modèle {args.model} sur {extractor.device}")
+    failed = []
     for i, rec in enumerate(recs, 1):
-        out = feature_file(features_dir, extractor_name, rec.audio_filename)
+        tag = f"[{i}/{len(recs)}] {rec.split}{'' if rec.fold is None else f' f{rec.fold}'}"
+        out = feature_file(features_dir, extractor_name, rec.video_filename)
         if out.exists() and not args.overwrite:
-            print(f"[{i}/{len(recs)}] déjà fait : {out.name}")
+            print(f"{tag} déjà fait : {out.name}")
             continue
-        emb = extractor.extract_file(found[rec.audio_filename])
-        meta = {**extractor.metadata(), "source": rec.audio_filename, "recording_key": rec.recording_key}
+        try:
+            emb = extractor.extract_file(found[rec.video_filename])
+        except RuntimeError as e:
+            print(f"{tag} ÉCHEC {rec.video_filename}\n{e}")
+            failed.append(rec.video_filename)
+            continue
+        meta = {**extractor.metadata(), "source": rec.video_filename, "recording_key": rec.recording_key}
         save_embeddings(out, emb, meta)
-        print(f"[{i}/{len(recs)}] {rec.split}{'' if rec.fold is None else f' f{rec.fold}'} "
-              f"{rec.audio_filename} -> {emb.shape}")
+        print(f"{tag} {rec.video_filename} -> {emb.shape}")
+
+    if failed:
+        print(f"\n{len(failed)} fichier(s) en échec :")
+        for name in failed:
+            print(f"  - {name}")
+        raise SystemExit(1)
 
 
 def main() -> None:

@@ -15,11 +15,11 @@ def test_matches_nfd_filenames_and_subfolders(tmp_path):
     (tmp_path / "sub").mkdir()
     (tmp_path / "sub" / unicodedata.normalize("NFD", name)).write_bytes(b"")
     (tmp_path / "plain.wav").write_bytes(b"")
-    found, missing = eaf.find_audio_files(tmp_path, [name, "plain.wav", "absent.wav"])
+    found, missing = eaf.find_files(tmp_path, [name, "plain.wav", "absent.wav"])
     assert set(found) == {name, "plain.wav"}
     assert missing == ["absent.wav"]
 
 
 def test_missing_dir(tmp_path):
-    found, missing = eaf.find_audio_files(tmp_path / "nope", ["a.wav"])
+    found, missing = eaf.find_files(tmp_path / "nope", ["a.wav"])
     assert found == {} and missing == ["a.wav"]
