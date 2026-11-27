@@ -33,11 +33,21 @@ reports/            figures et rapport
 Les labels (timecodes des solos) sont dans `annotations/solos_timecodes.csv`, versionné dans le repo.
 
 Les vidéos et l'audio ne sont **pas** dans ce repo et ne doivent jamais y être ajoutés.
-Copier `.env.example` en `.env` et définir `MJF_DATA_ROOT` (chemin absolu, hors du repo). Arborescence attendue :
+Arborescence attendue :
 
 ```
 $MJF_DATA_ROOT/
-  raw/videos/         vidéos de concerts
+  raw/video/          vidéos de concerts
   raw/audio/          pistes audio
   features/           cache des features extraites (généré par scripts/)
 ```
+
+Le code trouve le dossier de données tout seul (`src/solodetection/utils/paths.py`), dans cet ordre :
+
+1. si la variable d'environnement `MJF_DATA_ROOT` est définie → on l'utilise ;
+2. sinon, si un fichier `.env` existe à la racine du repo et contient `MJF_DATA_ROOT=...` → on l'utilise ;
+3. sinon, si `C:\MJF_DATA_ROOT` existe → on l'utilise (emplacement par défaut) ;
+4. sinon → erreur explicite.
+
+Si tes données sont à `C:\MJF_DATA_ROOT`, il n'y a rien à configurer. Sinon, copier `.env.example` en `.env`
+et y mettre ton chemin (le `.env` n'est jamais versionné).
