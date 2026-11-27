@@ -30,7 +30,9 @@ reports/            figures et rapport
 
 ## Données
 
-Les labels (timecodes des solos) sont dans `annotations/solos_timecodes.csv`, versionné dans le repo.
+Le code lit les labels (timecodes des solos + split train/val/test) dans `$MJF_DATA_ROOT/raw/solos_timecodes_split.csv`.
+Le dossier `annotations/` du repo garde les versions de référence, générées par `scripts/make_splits.ps1` :
+après une modification du split, recopier le CSV dans `raw/`.
 
 Les vidéos et l'audio ne sont **pas** dans ce repo et ne doivent jamais y être ajoutés.
 Arborescence attendue :
@@ -39,7 +41,7 @@ Arborescence attendue :
 $MJF_DATA_ROOT/
   raw/video/          vidéos de concerts
   raw/audio/          pistes audio (.wav)
-  raw/solos_timecodes_split.csv   annotations + split train/val/test (copie de annotations/)
+  raw/solos_timecodes_split.csv   annotations + split train/val/test (lu par le code)
   features/           cache des features extraites (généré par scripts/)
 ```
 

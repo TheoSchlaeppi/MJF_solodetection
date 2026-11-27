@@ -1,9 +1,8 @@
-# videos_dir / audio_dir / features_dir : relatifs à $MJF_DATA_ROOT (hors du repo).
-# annotations_csv : relatif à la racine du repo.
+# Tous les chemins de data: sont relatifs à $MJF_DATA_ROOT (hors du repo).
 data:
   videos_dir: raw/video
   audio_dir: raw/audio
-  annotations_csv: annotations/solos_timecodes.csv
+  annotations_csv: raw/solos_timecodes_split.csv
   features_dir: features
   window_s: 0.5
 
