@@ -11,6 +11,7 @@ Exemple :
 """
 
 import argparse
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -20,10 +21,17 @@ from solodetection.utils.paths import data_root, feature_file, repo_path
 
 
 def find_audio_files(audio_dir: Path, names: list[str]) -> tuple[dict[str, Path], list[str]]:
-    """Associe chaque audio_filename du CSV à un fichier sous audio_dir (sous-dossiers compris)."""
-    index = {p.name: p for p in audio_dir.rglob("*") if p.is_file()}
-    found = {n: index[n] for n in names if n in index}
-    missing = [n for n in names if n not in index]
+    """Associe chaque audio_filename du CSV à un fichier sous audio_dir (sous-dossiers compris).
+
+    Les noms sont comparés en forme Unicode NFC : un même accent peut être encodé
+    différemment selon l'OS qui a créé le fichier (macOS écrit souvent en NFD).
+    """
+    def norm(s: str) -> str:
+        return unicodedata.normalize("NFC", s)
+
+    index = {norm(p.name): p for p in audio_dir.rglob("*") if p.is_file()} if audio_dir.is_dir() else {}
+    found = {n: index[norm(n)] for n in names if norm(n) in index}
+    missing = [n for n in names if norm(n) not in index]
     return found, missing
 
 
@@ -45,6 +53,11 @@ def run_mert(args, cfg: dict) -> None:
         for name in missing:
             print(f"  - {name}")
     recs = [r for r in recs if r.audio_filename in found]
+    if not recs:
+        n_files = sum(1 for p in audio_dir.rglob("*") if p.is_file()) if audio_dir.is_dir() else 0
+        where = f"{n_files} fichiers dans {audio_dir}" if audio_dir.is_dir() else f"{audio_dir} n'existe pas"
+        raise SystemExit(f"Aucun fichier audio du CSV trouvé ({where}). "
+                         f"Vérifier MJF_DATA_ROOT dans .env et audio_dir dans {args.config}.")
     if args.limit:
         recs = recs[: args.limit]
 

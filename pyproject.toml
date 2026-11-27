@@ -14,3 +14,5 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
+# Fichiers temporaires des tests dans le repo (ignorés par git), pas dans /tmp.
+addopts = "--basetemp=.pytest_tmp -p no:cacheprovider"

@@ -243,3 +243,4 @@ __marimo__/
 # Sorties d'entraînement (garder seulement le dossier)
 outputs/*
 !outputs/.gitkeep
+.pytest_tmp/
