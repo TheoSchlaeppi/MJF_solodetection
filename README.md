@@ -122,11 +122,71 @@ pytest                                                              # tests sur 
 
 Sans `--limit`, tout le dataset est traité ; une vidéo déjà faite est sautée (`--overwrite` pour refaire).
 
+Les 3 extractions (MERT, PANNs, vidéo sur GPU) peuvent tourner en parallèle avec un seul script ; la sortie
+de chacune va dans `outputs/logs/<nom>.log` (progression tqdm dans `<nom>.err.log`) :
+
+```powershell
+.\scripts\extract_all.ps1 -Limit 1      # test sur 1 vidéo
+.\scripts\extract_all.ps1               # tout le dataset ; options : -Overwrite, -Device cpu
+```
+
+## Environnement de l'extraction de référence
+
+Les features partagées dans l'équipe (`features/` de `$MJF_DATA_ROOT`) ont été calculées le 29.11.2026
+sur cette machine, avec `scripts/extract_all.ps1` (les 3 extractions en parallèle) :
+
+| Matériel / système | |
+|---|---|
+| CPU | AMD Ryzen 7 9800X3D (8 cœurs) |
+| RAM | 32 Go |
+| GPU | NVIDIA GeForce RTX 5070 Ti, 16 Go (Blackwell), pilote 610.88 |
+| OS | Windows 11 Famille 10.0.26200 |
+| ffmpeg | 9.1 (build gyan.dev, `winget install Gyan.FFmpeg`) |
+
+| Logiciel | Version |
+|---|---|
+| Python | 3.12.13 (venv `.venv` créé avec uv 0.11.14) |
+| torch / torchaudio / torchvision | 2.11.0+cu128 / 2.11.0+cu128 / 0.26.0+cu128 (CUDA 12.8, cuDNN 9.19) |
+| transformers | 4.57.6 |
+| ultralytics | 8.4.220 |
+| numpy / scipy | 2.5.5 / 1.18.1 |
+| librosa / nnAudio | 1.0.1 / 0.3.4 |
+| opencv-python / lap | 5.1.0 / 0.5.14 |
+
+| Modèle | Version |
+|---|---|
+| MERT | `m-a-p/MERT-v1-95M`, révision `12af15fef9d0ac838c3f475bfbbf26d2060dd4f5` |
+| PANNs | `Cnn14_mAP=0.431.pth` (Zenodo 3987831) |
+| YOLO-Pose | `yolo11n-pose.pt`, imgsz 640, 10 img/s, tracker ByteTrack (`configs/trackers/bytetrack_mjf.yaml`) |
+| CLIP | `ViT-B/32` (ultralytics/CLIP) |
+
+**Temps de calcul** (99 morceaux, 12,0 h d'audio, 7,4 min en moyenne) :
+
+| Extraction | Durée | Détail |
+|---|---|---|
+| PANNs | ~2 min | GPU |
+| MERT | ~30 min | GPU, morceaux de 10 s |
+| Vidéo (YOLO-Pose + tracking + CLIP) | ~2 h 08 | 78 s par morceau en moyenne (15 s à 3 min 20), 72 img/s en moyenne (25 à 102) |
+| **Total (en parallèle)** | **~2 h 10** | la vidéo fixe la durée |
+
+Taille du cache : MERT ~1,67 Go, PANNs ~0,43 Go, pose ~0,2 Go, vidéo quelques Mo (~2,2 Go au total).
+
+**Installer PyTorch avec CUDA** (une carte Blackwell / RTX 50xx exige CUDA ≥ 12.8 ; un `pip install torch`
+simple installe la version CPU). ultralytics tire `torchvision` depuis PyPI, qui peut remplacer torch CUDA par
+la version CPU : réinstaller les trois paquets ensemble à la fin.
+
+```powershell
+uv venv .venv --python 3.12
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt -e .
+uv pip install --python .venv\Scripts\python.exe --reinstall-package torch --reinstall-package torchvision --reinstall-package torchaudio torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
+.venv\Scripts\python.exe -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+```
+
 ## Structure
 
 ```
 configs/              default.yaml, trackers/ (ByteTrack, BoT-SORT)
-scripts/              extraction, visualiseurs, make_splits.ps1
+scripts/              extraction (extract_all.ps1 = les 3 en parallèle), visualiseurs, make_splits.ps1
 src/solodetection/
   data/               annotations, splits
   features/
