@@ -1,0 +1,26 @@
+"""Labels par fenêtre de 0,5 s (même grille que les features, voir features/windowing.py).
+
+- y[k] = 1 si le CENTRE de la fenêtre k est dans un solo, sinon 0.
+- mask[k] = False si ce centre est à moins de `ignore_margin_s` d'un début ou d'une fin de solo :
+  les timecodes annotés sont approximatifs (à ~1 s près), on ne pénalise pas le modèle là-dessus.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from solodetection.data.annotations import Recording
+
+
+def window_labels(rec: Recording, n_windows: int, window_s: float = 0.5,
+                  ignore_margin_s: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
+    """(y uint8 (n_windows,), mask bool (n_windows,)) pour un enregistrement."""
+    t = (np.arange(n_windows) + 0.5) * window_s
+    y = np.zeros(n_windows, bool)
+    mask = np.ones(n_windows, bool)
+    for s in rec.solos:
+        y |= (t >= s.start_s) & (t < s.end_s)
+        if ignore_margin_s > 0:
+            for b in (s.start_s, s.end_s):
+                mask &= np.abs(t - b) >= ignore_margin_s
+    return y.astype(np.uint8), mask

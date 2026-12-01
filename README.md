@@ -241,26 +241,48 @@ CLIP ne voit que la personne principale et on ne garde que 15 probabilités. Ajo
 Coût : **ré-extraction partielle** (les images ne sont pas gardées), mais **sans YOLO** : les boîtes de toutes
 les personnes sont déjà dans `features/pose/`. Une passe CLIP seule à 2 images/s, estimée à 20-40 min sur GPU.
 
+## Traitement des features vidéo (fait)
+
+L'audio porte l'essentiel du signal ; la vidéo sert d'appui. Elle est donc gardée **simple et propre** :
+`features/video/processing.py`, lancé par `scripts/build_video_dataset.py`.
+
+```powershell
+.\.venv\python.exe scripts/build_video_dataset.py --report   # fold du config ; --fold 2 pour un autre
+```
+
+**Ce que fait le traitement** (les seuils, moyennes et écarts-types sont appris sur le **train uniquement**,
+puis appliqués tels quels à la validation et au test) :
+
+| Étape | Pourquoi |
+|---|---|
+| Retirer `zoom_rate`, `main_id_stable` | aucun signal (AUC 0,50 dans toutes les versions). Faciles à remettre si une ablation avec le BiGRU montre qu'ils servent en séquence |
+| Vitesse inconnue (`motion_valid = 0`) → valeur manquante | « pas d'info » ≠ « immobile » ; une valeur manquante devient la moyenne du train |
+| Vitesses : coupure au 99e percentile puis log(1 + x) ; comptages : log(1 + x) | distributions très étalées ; un GRU sature avec de grandes valeurs |
+| Contexte : moyennes glissantes centrées sur **4 s et 16 s** de 8 features (`has_inst`, `main_area`, `dominance`, sax, cuivres, `n_persons`, `n_moving_persons`, vitesse) | un solo dure ~1 min : la tendance compte plus que l'instant. Calculées sur la vidéo entière, elles donnent aussi du contexte au-delà des morceaux de 60 s vus à l'entraînement |
+| Normalisation : moyenne 0, écart-type 1 | échelles comparables ; `cut_in_window` reste 0/1 |
+| ~~Normalisation par vidéo~~ | testée : enlève de l'information utile (AUC moyenne en baisse), écartée |
+
+**Labels** (`data/labels.py`) : une fenêtre vaut 1 si son centre est dans un solo. La loss ignore ±1 s autour
+de chaque début et fin de solo (`mask`), car les timecodes annotés sont approximatifs.
+
+**Sortie** : `data/processed/video_fold<k>.npz` (dans le repo, ignoré par git). Pour chaque split
+(`train`, `val`, `test`) : `X` (fenêtres, **38** = 22 de base + 16 de contexte), `y`, `mask`, et `offsets` (la
+vidéo i occupe les lignes `offsets[i] : offsets[i+1]`, pour retrouver les séquences du BiGRU).
+
+**Résultat sur le fold 0** (AUC sur le train) : meilleures colonnes `main_person_has_inst_ctx16s` **0,75**,
+`main_area_ctx16s` 0,61, `main_dominance_ctx16s` 0,59. Les vitesses passent à ~0,50 une fois les valeurs
+manquantes traitées : leur signal « inversé » venait surtout des fenêtres sans vitesse, une information que
+garde `motion_valid`. Rappel : l'AUC regarde une colonne et une fenêtre à la fois ; seule l'ablation avec le
+modèle dira ce qui sert vraiment.
+
 ## Prochaines améliorations vidéo, sans ré-extraction (à discuter)
 
-Tout se calcule depuis `features/pose/` (squelettes, IDs, plans, probabilités CLIP déjà extraits) : quelques
-minutes sur un portable, sans vidéo ni GPU.
-
-**Nouvelles features** (recalcul `extract_video_features.py --features-only`, ~2 min) :
+Nouvelles features calculables depuis `features/pose/` (`extract_video_features.py --features-only`, ~2 min,
+sans vidéo ni GPU) :
 
 | Idée | En une phrase | Statut |
 |---|---|---|
 | `main_is_singer` | probabilité CLIP « chanteur » de la personne principale : un gros plan sur le chanteur annonce plutôt *pas* de solo | à mesurer |
+| Plan de foule | beaucoup de personnes, toutes petites, aucune dominante : dit au modèle quand se méfier de `has_inst` (le public n'a pas d'instrument) | à mesurer |
 | Densité de cuts (10 s) | le rythme du montage plutôt qu'un cut isolé (seul, un cut ne dit rien : AUC 0,50) | à mesurer |
 | Mouvement principal ÷ autres | le musicien filmé bouge-t-il plus que ceux qui l'accompagnent ? | à mesurer |
-
-**Traitement au chargement des données** (aucun recalcul) :
-
-| Idée | En une phrase | Statut |
-|---|---|---|
-| Contexte 4 s et 16 s | moyennes glissantes : un solo dure ~1 min, la tendance compte plus que l'instant | mesuré : `main_person_has_inst` 0,66 → 0,75 |
-| Retirer `zoom_rate`, `main_id_stable` | aucun signal | mesuré : AUC 0,50 dans toutes les versions |
-| log(1 + x), valeurs manquantes, normalisation | vitesses et comptages très étalés ; « vitesse inconnue » ≠ « immobile » ; moyenne et écart-type calculés sur le train seul | nécessaire avant l'entraînement |
-| ~~Normalisation par vidéo~~ | testée : enlève de l'information utile | écartée (AUC moyenne en baisse) |
-
-Ordre proposé : nouvelles features → remesure des AUC → garder ce qui apporte → traitement → entraînement.
