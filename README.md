@@ -275,6 +275,17 @@ manquantes traitées : leur signal « inversé » venait surtout des fenêtres s
 garde `motion_valid`. Rappel : l'AUC regarde une colonne et une fenêtre à la fois ; seule l'ablation avec le
 modèle dira ce qui sert vraiment.
 
+**À vérifier une fois le BiGRU en place** (ablations sur la validation) :
+
+| Test | Question |
+|---|---|
+| 38 colonnes vs 22 de base | le BiGRU voit déjà les instants voisins : le contexte 4 s / 16 s lui sert-il encore ? Si non, le retirer (les 22 de base sont les premières colonnes) |
+| Remettre `zoom_rate`, `main_id_stable` | servent-ils en séquence, même avec une AUC de 0,50 seuls ? |
+| Vidéo seule / audio seul / les deux | ce que la vidéo apporte vraiment en plus de l'audio |
+
+Précautions contre le surapprentissage (63 vidéos de train) : arrêt de l'entraînement quand la validation ne
+s'améliore plus, dropout + Modality Dropout, modèle petit.
+
 ## Prochaines améliorations vidéo, sans ré-extraction (à discuter)
 
 Nouvelles features calculables depuis `features/pose/` (`extract_video_features.py --features-only`, ~2 min,
