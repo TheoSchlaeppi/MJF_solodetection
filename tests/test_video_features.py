@@ -20,14 +20,16 @@ from solodetection.features.video.video_features import FEATURE_NAMES, compute_v
 W, H, FPS, STRIDE, N_AN = 640, 480, 25.0, 2, 50   # 50 images analysées = 100 images = 4 s = 8 fenêtres
 
 
-def person(cx, cy, wrist_dx=0.0, wrist_dy=0.0, scale=1.0):
-    """Un musicien en pixels : 17 points COCO + boîte. Épaules écartées de 40*scale px."""
+def person(cx, cy, wrist_dx=0.0, wrist_dy=0.0, scale=1.0, profile=False):
+    """Un musicien en pixels : 17 points COCO + boîte. Épaules écartées de 40*scale px
+    (1 px seulement de profil : les épaules se superposent à l'écran)."""
     s = scale
+    half_sh = 0.5 * s if profile else 20 * s
     k = np.zeros((17, 2))
     k[0] = (cx, cy - 30 * s)                                   # nez
     k[1], k[2] = (cx - 8 * s, cy - 36 * s), (cx + 8 * s, cy - 36 * s)  # yeux
     k[3], k[4] = (cx - 14 * s, cy - 32 * s), (cx + 14 * s, cy - 32 * s)
-    k[5], k[6] = (cx - 20 * s, cy), (cx + 20 * s, cy)          # épaules
+    k[5], k[6] = (cx - half_sh, cy), (cx + half_sh, cy)        # épaules
     k[7], k[8] = (cx - 25 * s, cy + 25 * s), (cx + 25 * s, cy + 25 * s)
     k[9] = (cx - 20 * s + wrist_dx, cy + 45 * s + wrist_dy)    # poignet gauche
     k[10] = (cx + 20 * s + wrist_dx, cy + 45 * s + wrist_dy)   # poignet droit
@@ -104,6 +106,23 @@ def test_camera_pan_does_not_create_motion():
     Xstill_pan, _ = compute_video_features(make_tracks(lambda p, t: [(1, *person(100 + pan(t), 150), 0.9)]))
     assert np.allclose(col(Xp, "main_wrist_speed"), col(Xpan, "main_wrist_speed"), atol=1e-4)
     assert col(Xstill_pan, "main_wrist_speed").max() < 1e-4  # bruit d'arrondi float32 (~2e-6)
+
+
+def test_profile_musician_has_sane_speed():
+    """Bug corrigé : de profil, la largeur d'épaules ~0 faisait exploser la vitesse.
+    La taille du corps (torse, tête) donne maintenant la même vitesse que de face."""
+    Xf, _ = compute_video_features(make_tracks(lambda p, t: [(1, *person(320, 150, wrist_dx=playing(t)), 0.9)]))
+    Xp, _ = compute_video_features(make_tracks(
+        lambda p, t: [(1, *person(320, 150, wrist_dx=playing(t), profile=True), 0.9)]))
+    assert np.allclose(col(Xf, "main_wrist_speed"), col(Xp, "main_wrist_speed"), rtol=1e-3)
+    assert col(Xp, "main_wrist_speed").max() < 5
+
+
+def test_tiny_person_gets_no_speed():
+    """Personne minuscule (taille < 2 % de l'image) : points trop imprécis, pas de vitesse."""
+    X, _ = compute_video_features(make_tracks(
+        lambda p, t: [(1, *person(320, 150, wrist_dx=playing(t, amp=2), scale=0.1), 0.9)]))
+    assert col(X, "motion_valid").max() == 0 and col(X, "main_wrist_speed").max() == 0
 
 
 def test_no_speed_across_cut():

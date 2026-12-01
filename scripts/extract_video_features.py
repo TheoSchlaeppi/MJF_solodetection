@@ -64,6 +64,8 @@ def main() -> int:
     p.add_argument("--cut-threshold", type=float, default=None, help="seuil de détection des cuts (défaut 0.5)")
     p.add_argument("--features-only", action="store_true",
                    help="ne pas lancer YOLO : recalculer les 24 features depuis les squelettes déjà extraits")
+    p.add_argument("--output-name", default="video",
+                   help="sous-dossier des 24 features (ex. video_v2 pour ne pas écraser la version actuelle)")
     p.add_argument("--overwrite", action="store_true", help="refaire même si les fichiers existent")
     args = p.parse_args()
 
@@ -92,13 +94,14 @@ def main() -> int:
         classifier = MusicianClassifier(device="cpu" if args.device == "cpu" else f"cuda:{args.device}")
 
     print(f"{len(names)} vidéo(s) | {fps:g} img/s | {args.model} | tracker {args.tracker} | "
-          f"instruments {'CLIP' if classifier else 'non'} | device {args.device}")
+          f"instruments {'depuis les squelettes' if args.features_only else ('CLIP' if classifier else 'non')} | "
+          f"device {args.device}")
     n_pose = n_feat = skipped = 0
     failed: list[tuple[str, str]] = []
     for i, name in enumerate(names, 1):
         # Même convention que l'audio : features/<extracteur>/<nom de la vidéo>.npz
         pose_path = feature_file(features_dir, "pose", name)
-        feat_path = feature_file(features_dir, "video", name)
+        feat_path = feature_file(features_dir, args.output_name, name)
         if feat_path.exists() and not args.overwrite and not args.features_only:
             skipped += 1
             continue

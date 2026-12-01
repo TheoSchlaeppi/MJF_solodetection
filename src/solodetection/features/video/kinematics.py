@@ -1,7 +1,14 @@
-"""Vitesse poignets/coudes normalisée par la largeur des épaules.
+"""Vitesse des poignets normalisée par la taille du corps.
 
 Toutes les mesures sont RELATIVES AU CORPS : position du poignet moins le milieu des épaules,
-divisée par la largeur des épaules. Conséquences :
+divisée par la taille de la personne, exprimée en « largeurs d'épaules ». Cette taille est le
+MAX de trois estimations, car la largeur des épaules seule s'effondre quand le musicien est de
+profil (épaules superposées à l'écran -> division par ~0 -> vitesses absurdes) :
+  - largeur des épaules ;
+  - longueur du torse (épaules -> hanches) x TORSO_TO_SW, insensible au profil ;
+  - hauteur de la tête (nez -> épaules) x HEAD_TO_SW, utile en gros plan (hanches hors cadre).
+Une personne trop petite à l'écran (taille < MIN_SCALE_FRAC de la largeur de l'image) n'a pas
+de vitesse : ses points-clés sont trop imprécis. Conséquences :
   - un panoramique ou un zoom de caméra déplace tout le corps -> vitesse relative ~ 0 ;
   - gros plan ou plan large -> même échelle (« largeurs d'épaules ») ;
   - un musicien qui marche sur scène sans jouer -> vitesse relative ~ 0.
@@ -19,10 +26,43 @@ from .framing import KPT_CONF
 NOSE, L_EYE, R_EYE = 0, 1, 2
 L_SHOULDER, R_SHOULDER = 5, 6
 L_WRIST, R_WRIST = 9, 10
+L_HIP, R_HIP = 11, 12
 ARM_KPTS = slice(5, 11)  # épaules, coudes, poignets
+
+# Proportions moyennes d'un adulte (largeur d'épaules ~0,4 m, torse ~0,5 m, nez-épaules ~0,25 m).
+TORSO_TO_SW = 0.8
+HEAD_TO_SW = 1.6
+MIN_SCALE_FRAC = 0.02   # taille minimale (fraction de la largeur de l'image) pour calculer une vitesse
 
 MOVING_SPEED = 1.0      # au-dessus (largeurs d'épaules / s), une personne « bouge nettement »
 NEAR_FACE_DIST = 0.6    # poignet à moins de 0.6 largeur d'épaules du visage = main au visage
+
+
+def body_scale(xy: np.ndarray, c: np.ndarray, width: float) -> np.ndarray:
+    """Taille de chaque personne en pixels, en équivalent « largeur d'épaules » (NaN si inconnue).
+
+    xy : (N, 17, 2) points en pixels ; c : (N, 17) confiances ; width : largeur de l'image.
+    """
+    sh_ok = (c[:, L_SHOULDER] >= KPT_CONF) & (c[:, R_SHOULDER] >= KPT_CONF)
+    sh_c = (xy[:, L_SHOULDER] + xy[:, R_SHOULDER]) / 2
+    sh_w = np.linalg.norm(xy[:, L_SHOULDER] - xy[:, R_SHOULDER], axis=-1)
+
+    hips_ok = (c[:, L_HIP] >= KPT_CONF) & (c[:, R_HIP] >= KPT_CONF)
+    torso = np.linalg.norm(sh_c - (xy[:, L_HIP] + xy[:, R_HIP]) / 2, axis=-1)
+
+    eyes_ok = (c[:, L_EYE] >= KPT_CONF) & (c[:, R_EYE] >= KPT_CONF)
+    nose_ok = c[:, NOSE] >= KPT_CONF
+    head_pt = np.where(nose_ok[:, None], xy[:, NOSE], (xy[:, L_EYE] + xy[:, R_EYE]) / 2)
+    head = np.linalg.norm(sh_c - head_pt, axis=-1)
+
+    estimates = np.stack([
+        sh_w,
+        np.where(hips_ok, TORSO_TO_SW * torso, 0.0),
+        np.where(nose_ok | eyes_ok, HEAD_TO_SW * head, 0.0),
+    ], axis=1)
+    scale = estimates.max(axis=1)
+    ok = sh_ok & (scale >= MIN_SCALE_FRAC * width)
+    return np.where(ok, scale, np.nan)
 
 
 def _nanmean(a: np.ndarray, axis: int) -> np.ndarray:
@@ -67,12 +107,11 @@ def per_detection_kinematics(tracks: dict, pos: np.ndarray) -> dict[str, np.ndar
     key = track_keys(tracks)
 
     sh_c = (xy[:, L_SHOULDER] + xy[:, R_SHOULDER]) / 2
-    sh_w = np.linalg.norm(xy[:, L_SHOULDER] - xy[:, R_SHOULDER], axis=-1)
-    sh_ok = (c[:, L_SHOULDER] >= KPT_CONF) & (c[:, R_SHOULDER] >= KPT_CONF) & (sh_w > 2.0)
-    sh_w_safe = np.where(sh_ok, sh_w, np.nan)
+    scale = body_scale(xy, c, W)          # NaN si épaules invisibles ou personne trop petite
+    sh_ok = ~np.isnan(scale)
 
     # Poignets relatifs au corps (N, 2 mains, 2 coords), NaN si invisibles.
-    rel = (xy[:, [L_WRIST, R_WRIST]] - sh_c[:, None, :]) / sh_w_safe[:, None, None]
+    rel = (xy[:, [L_WRIST, R_WRIST]] - sh_c[:, None, :]) / scale[:, None, None]
     wrist_ok = (c[:, [L_WRIST, R_WRIST]] >= KPT_CONF) & sh_ok[:, None]
     rel[~wrist_ok] = np.nan
 
@@ -84,7 +123,7 @@ def per_detection_kinematics(tracks: dict, pos: np.ndarray) -> dict[str, np.ndar
     eyes_ok = (c[:, L_EYE] >= KPT_CONF) & (c[:, R_EYE] >= KPT_CONF)
     face = np.where((c[:, NOSE] >= KPT_CONF)[:, None], xy[:, NOSE], (xy[:, L_EYE] + xy[:, R_EYE]) / 2)
     face_ok = ((c[:, NOSE] >= KPT_CONF) | eyes_ok) & sh_ok
-    face_rel = (face - sh_c) / sh_w_safe[:, None]
+    face_rel = (face - sh_c) / scale[:, None]
     dist = np.linalg.norm(rel - face_rel[:, None, :], axis=-1)  # (N, 2), NaN si poignet invisible
     any_wrist = wrist_ok.any(axis=1)
     near = np.where(np.isnan(dist), np.inf, dist).min(axis=1) < NEAR_FACE_DIST
