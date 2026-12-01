@@ -240,3 +240,27 @@ CLIP ne voit que la personne principale et on ne garde que 15 probabilités. Ajo
 
 Coût : **ré-extraction partielle** (les images ne sont pas gardées), mais **sans YOLO** : les boîtes de toutes
 les personnes sont déjà dans `features/pose/`. Une passe CLIP seule à 2 images/s, estimée à 20-40 min sur GPU.
+
+## Prochaines améliorations vidéo, sans ré-extraction (à discuter)
+
+Tout se calcule depuis `features/pose/` (squelettes, IDs, plans, probabilités CLIP déjà extraits) : quelques
+minutes sur un portable, sans vidéo ni GPU.
+
+**Nouvelles features** (recalcul `extract_video_features.py --features-only`, ~2 min) :
+
+| Idée | En une phrase | Statut |
+|---|---|---|
+| `main_is_singer` | probabilité CLIP « chanteur » de la personne principale : un gros plan sur le chanteur annonce plutôt *pas* de solo | à mesurer |
+| Densité de cuts (10 s) | le rythme du montage plutôt qu'un cut isolé (seul, un cut ne dit rien : AUC 0,50) | à mesurer |
+| Mouvement principal ÷ autres | le musicien filmé bouge-t-il plus que ceux qui l'accompagnent ? | à mesurer |
+
+**Traitement au chargement des données** (aucun recalcul) :
+
+| Idée | En une phrase | Statut |
+|---|---|---|
+| Contexte 4 s et 16 s | moyennes glissantes : un solo dure ~1 min, la tendance compte plus que l'instant | mesuré : `main_person_has_inst` 0,66 → 0,75 |
+| Retirer `zoom_rate`, `main_id_stable` | aucun signal | mesuré : AUC 0,50 dans toutes les versions |
+| log(1 + x), valeurs manquantes, normalisation | vitesses et comptages très étalés ; « vitesse inconnue » ≠ « immobile » ; moyenne et écart-type calculés sur le train seul | nécessaire avant l'entraînement |
+| ~~Normalisation par vidéo~~ | testée : enlève de l'information utile | écartée (AUC moyenne en baisse) |
+
+Ordre proposé : nouvelles features → remesure des AUC → garder ce qui apporte → traitement → entraînement.
