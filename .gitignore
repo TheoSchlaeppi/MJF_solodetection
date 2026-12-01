@@ -224,10 +224,9 @@ __marimo__/
 
 # ===== MJF_solodetection : données et artefacts =====
 # Le dataset vit HORS du repo ($MJF_DATA_ROOT). Filet de sécurité au cas où :
+# /data/ contient aussi la copie locale du cache de features (data/features/, voir utils/paths.py)
 /data/
 /datasets/
-# Cache de features copié dans le repo (le code, lui, est dans src/solodetection/features/ et reste versionné)
-/features/
 *.mp4
 *.mkv
 *.mov

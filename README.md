@@ -20,20 +20,32 @@ vidéo .mp4 ─┬─ audio ─► MERT, PANNs (figés) ────────
 
 ## Données
 
-Rien n'est dans le repo : tout vit dans `$MJF_DATA_ROOT` (par défaut `C:\MJF_DATA_ROOT`, sinon le mettre
-dans un fichier `.env`, voir `.env.example`).
+Aucune donnée n'est versionnée. Deux emplacements, résolus par `src/solodetection/utils/paths.py` :
 
 ```
-$MJF_DATA_ROOT/
-  raw/video/                      99 vidéos de concerts (.mp4)
-  raw/audio/                      .mp4.wav inutilisables (AAC dans un conteneur WAV) → l'audio est lu dans les .mp4
-  raw/solos_timecodes_split.csv   210 solos annotés + split (lu par le code)
-  features/                       cache généré par les scripts
+$MJF_DATA_ROOT/                     données BRUTES, toujours HORS du repo
+  raw/video/                        99 vidéos de concerts (.mp4)
+  raw/audio/                        .mp4.wav inutilisables (AAC dans un conteneur WAV) → l'audio est lu dans les .mp4
+  raw/solos_timecodes_split.csv     210 solos annotés + split
+  features/                         cache de features (si pas de copie dans le repo)
+
+MJF/data/features/                  copie locale du cache (optionnelle, ignorée par git)
+  mert/MERT-v1-95M/  panns/Cnn14/  pose/  video/
 ```
 
-**Cache de features dans le repo (optionnel)** : on peut copier le dossier `features/` (~2,2 Go) à la racine du
-repo. Il est ignoré par git (`/features/`) et, s'il existe, le code l'utilise **en priorité**
-(`utils/paths.py → features_root()`). Les vidéos et l'audio restent, eux, hors du repo.
+**Comment le code trouve les dossiers** (chacun choisit son organisation, sans toucher au code) :
+
+| Fonction | Renvoie | Ordre de recherche |
+|---|---|---|
+| `data_root()` | données brutes | 1. variable d'environnement `MJF_DATA_ROOT` · 2. ligne `MJF_DATA_ROOT=...` du `.env` (non versionné, voir `.env.example`) · 3. `C:\MJF_DATA_ROOT` · 4. erreur explicite |
+| `features_root()` | cache de features | 1. `MJF/data/features/` s'il existe · 2. sinon `data_root()/features` |
+| `feature_file(dir, extracteur, vidéo)` | un fichier de features | `<dir>/<extracteur>/<nom de la vidéo>.npz` |
+
+- **Garde-fou** : `data_root()` refuse un dossier situé dans le repo, pour qu'aucune vidéo ne parte sur GitHub.
+  Seul le cache de features (dérivé, sans image ni son) peut être copié dans `data/features/`.
+- **Avec la copie locale**, tout le travail sur les features (analyse, entraînement,
+  `extract_video_features.py --features-only`) se fait dans le repo, sans accès aux vidéos.
+  Les vidéos ne servent qu'à l'extraction.
 
 **Split** (`scripts/make_splits.ps1`, graine 42, copie de référence dans `annotations/`) :
 20 vidéos de **test**, jamais utilisées pendant le développement, + 5 **folds** de validation croisée
