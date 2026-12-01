@@ -286,8 +286,6 @@ sans vidéo ni GPU) :
 | Densité de cuts (10 s) | le rythme du montage plutôt qu'un cut isolé (seul, un cut ne dit rien : AUC 0,50) | à mesurer |
 | Mouvement principal ÷ autres | le musicien filmé bouge-t-il plus que ceux qui l'accompagnent ? | à mesurer |
 
-### Pistes à bon potentiel (pour la fin du projet)
-
 **Exploiter davantage CLIP.** La seule feature vidéo issue de CLIP est la meilleure ; celles calculées à la main
 depuis les squelettes sont faibles. Le signal utile semble être dans **ce que montre l'image**, plus que dans le
 mouvement. Aujourd'hui, CLIP ne voit que la personne principale et on ne garde que 15 probabilités.
