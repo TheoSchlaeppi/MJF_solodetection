@@ -269,7 +269,8 @@ de chaque début et fin de solo (`mask`), car les timecodes annotés sont approx
 (`train`, `val`, `test`) : `X` (fenêtres, **38** = 22 de base + 16 de contexte), `y`, `mask`, et `offsets` (la
 vidéo i occupe les lignes `offsets[i] : offsets[i+1]`, pour retrouver les séquences du BiGRU).
 
-**Résultat sur le fold 0** (AUC sur le train) : meilleures colonnes `main_person_has_inst_ctx16s` **0,75**,
+**Vérification des features** (pas un résultat de modèle : AUC de chaque colonne seule, calculée sur le train
+du fold 0) : meilleures colonnes `main_person_has_inst_ctx16s` **0,75**,
 `main_area_ctx16s` 0,61, `main_dominance_ctx16s` 0,59. Les vitesses passent à ~0,50 une fois les valeurs
 manquantes traitées : leur signal « inversé » venait surtout des fenêtres sans vitesse, une information que
 garde `motion_valid`. Rappel : l'AUC regarde une colonne et une fenêtre à la fois ; seule l'ablation avec le
