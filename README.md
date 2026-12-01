@@ -226,21 +226,6 @@ tests/                tests sur données synthétiques
   fiabilité le signalent au modèle.
 - Le réalisateur coupe souvent vers le soliste avec 1-3 s de retard : le BiGRU bidirectionnel doit le compenser.
 
-## Piste à bon potentiel : exploiter davantage CLIP (non fait)
-
-La seule feature vidéo issue de CLIP est la meilleure ; celles calculées à la main depuis les squelettes sont
-faibles. Le signal utile semble être dans **ce que montre l'image**, plus que dans le mouvement. Aujourd'hui,
-CLIP ne voit que la personne principale et on ne garde que 15 probabilités. Ajouts possibles :
-
-| Ajout | Intérêt |
-|---|---|
-| Embedding CLIP de l'image entière (512 valeurs, ~2/s) | équivalent visuel de MERT : le modèle apprend lui-même ce qui annonce un solo (cadrage, éclairage, scène) |
-| Type de plan en zero-shot (« gros plan sur un musicien qui joue », « plan large du groupe », « le public »...) | mesure directement le geste du réalisateur |
-| CLIP sur les 3 plus grandes personnes | combien de musiciens avec instrument sont visibles |
-
-Coût : **ré-extraction partielle** (les images ne sont pas gardées), mais **sans YOLO** : les boîtes de toutes
-les personnes sont déjà dans `features/pose/`. Une passe CLIP seule à 2 images/s, estimée à 20-40 min sur GPU.
-
 ## Traitement des features vidéo (fait)
 
 L'audio porte l'essentiel du signal ; la vidéo sert d'appui. Elle est donc gardée **simple et propre** :
@@ -287,7 +272,9 @@ modèle dira ce qui sert vraiment.
 Précautions contre le surapprentissage (63 vidéos de train) : arrêt de l'entraînement quand la validation ne
 s'améliore plus, dropout + Modality Dropout, modèle petit.
 
-## Prochaines améliorations vidéo, sans ré-extraction (à discuter)
+## Pistes vidéo à discuter
+
+### Sans ré-extraction
 
 Nouvelles features calculables depuis `features/pose/` (`extract_video_features.py --features-only`, ~2 min,
 sans vidéo ni GPU) :
@@ -298,3 +285,18 @@ sans vidéo ni GPU) :
 | Plan de foule | beaucoup de personnes, toutes petites, aucune dominante : dit au modèle quand se méfier de `has_inst` (le public n'a pas d'instrument) | à mesurer |
 | Densité de cuts (10 s) | le rythme du montage plutôt qu'un cut isolé (seul, un cut ne dit rien : AUC 0,50) | à mesurer |
 | Mouvement principal ÷ autres | le musicien filmé bouge-t-il plus que ceux qui l'accompagnent ? | à mesurer |
+
+### Pistes à bon potentiel (pour la fin du projet)
+
+**Exploiter davantage CLIP.** La seule feature vidéo issue de CLIP est la meilleure ; celles calculées à la main
+depuis les squelettes sont faibles. Le signal utile semble être dans **ce que montre l'image**, plus que dans le
+mouvement. Aujourd'hui, CLIP ne voit que la personne principale et on ne garde que 15 probabilités.
+
+| Ajout | Intérêt |
+|---|---|
+| Embedding CLIP de l'image entière (512 valeurs, ~2/s) | équivalent visuel de MERT : le modèle apprend lui-même ce qui annonce un solo (cadrage, éclairage, scène) |
+| Type de plan en zero-shot (« gros plan sur un musicien qui joue », « plan large du groupe », « le public »...) | mesure directement le geste du réalisateur, et repère les plans sur le public |
+| CLIP sur les 3 plus grandes personnes | combien de musiciens avec instrument sont visibles |
+
+Coût : **ré-extraction partielle** (les images ne sont pas gardées), mais **sans YOLO** : les boîtes de toutes
+les personnes sont déjà dans `features/pose/`. Une passe CLIP seule à 2 images/s, estimée à 20-40 min sur GPU.
