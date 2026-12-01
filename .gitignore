@@ -226,6 +226,8 @@ __marimo__/
 # Le dataset vit HORS du repo ($MJF_DATA_ROOT). Filet de sécurité au cas où :
 /data/
 /datasets/
+# Cache de features copié dans le repo (le code, lui, est dans src/solodetection/features/ et reste versionné)
+/features/
 *.mp4
 *.mkv
 *.mov
