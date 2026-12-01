@@ -31,6 +31,10 @@ $MJF_DATA_ROOT/
   features/                       cache généré par les scripts
 ```
 
+**Cache de features dans le repo (optionnel)** : on peut copier le dossier `features/` (~2,2 Go) à la racine du
+repo. Il est ignoré par git (`/features/`) et, s'il existe, le code l'utilise **en priorité**
+(`utils/paths.py → features_root()`). Les vidéos et l'audio restent, eux, hors du repo.
+
 **Split** (`scripts/make_splits.ps1`, graine 42, copie de référence dans `annotations/`) :
 20 vidéos de **test**, jamais utilisées pendant le développement, + 5 **folds** de validation croisée
 (15-17 vidéos chacun). Choix :

@@ -5,6 +5,10 @@ Ordre de recherche de la racine des données :
   2. ligne MJF_DATA_ROOT=... dans le fichier .env à la racine du repo ;
   3. dossier par défaut C:\\MJF_DATA_ROOT, s'il existe ;
   4. sinon, erreur.
+
+Exception : le cache de FEATURES peut être copié dans le repo, en features/ à la racine
+(ignoré par git). S'il existe, features_root() l'utilise en priorité. Les vidéos et l'audio
+bruts, eux, restent obligatoirement hors du repo.
 """
 
 import os
@@ -12,6 +16,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATA_ROOT = Path(r"C:\MJF_DATA_ROOT")
+REPO_FEATURES_DIR = REPO_ROOT / "features"  # copie locale du cache (ignorée par git)
 
 
 def _read_dotenv(key: str) -> str | None:
@@ -51,6 +56,17 @@ def data_root() -> Path:
     if root.is_relative_to(REPO_ROOT):
         raise RuntimeError(f"Le dataset ne doit pas être dans le repo : {root}")
     return root
+
+
+def features_root(features_dir: str = "features") -> Path:
+    """Dossier du cache de features.
+
+    = features/ à la racine du repo s'il existe (copie locale, ignorée par git),
+    sinon $MJF_DATA_ROOT/<features_dir> (features_dir vient de configs/default.yaml).
+    """
+    if REPO_FEATURES_DIR.is_dir():
+        return REPO_FEATURES_DIR
+    return data_root() / features_dir
 
 
 def repo_path(relative: str) -> Path:

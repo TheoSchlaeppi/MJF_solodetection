@@ -40,7 +40,7 @@ from solodetection.features.video.pose_tracking import (  # noqa: E402
 )
 from solodetection.features.store import save_features  # noqa: E402
 from solodetection.features.video.video_features import compute_video_features, video_metadata  # noqa: E402
-from solodetection.utils.paths import data_root, feature_file, repo_path  # noqa: E402
+from solodetection.utils.paths import data_root, feature_file, features_root, repo_path  # noqa: E402
 
 
 def list_videos(csv_path: Path) -> dict[str, str]:
@@ -68,13 +68,20 @@ def main() -> int:
     args = p.parse_args()
 
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
-    root = data_root()
-    videos_dir = root / cfg["data"]["videos_dir"]
-    features_dir = root / cfg["data"]["features_dir"]
+    # Cache de features : features/ du repo s'il existe, sinon $MJF_DATA_ROOT/features.
+    features_dir = features_root(cfg["data"]["features_dir"])
     fps = float(cfg["video"]["fps"])
     window_s = float(cfg["data"]["window_s"])
 
-    keys = list_videos(root / cfg["data"]["annotations_csv"])
+    if args.features_only:
+        # Pas besoin des vidéos : liste des vidéos depuis la copie versionnée du CSV.
+        videos_dir = None
+        keys = list_videos(repo_path("annotations/solos_timecodes_split.csv"))
+    else:
+        root = data_root()
+        videos_dir = root / cfg["data"]["videos_dir"]
+        keys = list_videos(root / cfg["data"]["annotations_csv"])
+    print(f"Cache de features : {features_dir}")
     names = [args.video] if args.video else list(keys)
     if args.limit:
         names = names[: args.limit]
