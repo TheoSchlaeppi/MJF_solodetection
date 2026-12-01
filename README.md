@@ -94,8 +94,10 @@ Puis `video_features.py` produit **24 features brutes** (non normalisées) par f
 Choix :
 - **Personne principale** = la plus grande personne aux épaules visibles, en ignorant les têtes du public
   en bas de l'image : en concert, le réalisateur filme le soliste en gros plan.
-- **Vitesses relatives au corps** (poignet − milieu des épaules, ÷ largeur des épaules) : un panoramique ou un
-  zoom de caméra ne crée pas de faux mouvement, et gros plan / plan large ont la même échelle.
+- **Vitesses relatives au corps** (poignet − milieu des épaules, ÷ taille du corps) : un panoramique ou un
+  zoom de caméra ne crée pas de faux mouvement, et gros plan / plan large ont la même échelle. Taille du corps
+  = max(largeur des épaules, 0,8 × torse, 1,6 × tête) : la largeur des épaules seule s'effondre de profil et
+  faisait exploser les vitesses (corrigé dans `features/video_v2/`).
 - **Jamais de vitesse à travers un cut**, points lissés sur 3 images, points peu fiables ignorés.
 - **Seuil de détection à 0,1 pour le tracking** : ByteTrack utilise les détections faibles pour garder les
   identifiants (avec 0,25, les IDs changeaient en plein plan).
@@ -217,8 +219,24 @@ tests/                tests sur données synthétiques
 
 ## Limites connues
 
-- Features vidéo **pas encore validées sur les vraies vidéos** (pertinence à mesurer : AUC solo / hors solo
-  par feature, puis ablation).
+- Features vidéo **faibles prises une par une** (AUC solo / hors solo sur le train du fold 0 : 0,45 à 0,66 ;
+  meilleure : `main_person_has_inst`). Le contexte aide (0,66 → 0,75 en moyenne glissante sur 16 s), la
+  normalisation par vidéo dégrade. Le mouvement est un signal inversé (moins de mouvement pendant les solos).
 - Vieilles vidéos (basse résolution) : points du corps et instruments moins fiables ; les features de
   fiabilité le signalent au modèle.
 - Le réalisateur coupe souvent vers le soliste avec 1-3 s de retard : le BiGRU bidirectionnel doit le compenser.
+
+## Piste à bon potentiel : exploiter davantage CLIP (non fait)
+
+La seule feature vidéo issue de CLIP est la meilleure ; celles calculées à la main depuis les squelettes sont
+faibles. Le signal utile semble être dans **ce que montre l'image**, plus que dans le mouvement. Aujourd'hui,
+CLIP ne voit que la personne principale et on ne garde que 15 probabilités. Ajouts possibles :
+
+| Ajout | Intérêt |
+|---|---|
+| Embedding CLIP de l'image entière (512 valeurs, ~2/s) | équivalent visuel de MERT : le modèle apprend lui-même ce qui annonce un solo (cadrage, éclairage, scène) |
+| Type de plan en zero-shot (« gros plan sur un musicien qui joue », « plan large du groupe », « le public »...) | mesure directement le geste du réalisateur |
+| CLIP sur les 3 plus grandes personnes | combien de musiciens avec instrument sont visibles |
+
+Coût : **ré-extraction partielle** (les images ne sont pas gardées), mais **sans YOLO** : les boîtes de toutes
+les personnes sont déjà dans `features/pose/`. Une passe CLIP seule à 2 images/s, estimée à 20-40 min sur GPU.
