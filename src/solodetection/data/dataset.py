@@ -1,1 +1,140 @@
-"""Dataset PyTorch : séquences de features par fenêtre de 0,5 s + labels solo."""
+"""Séquences de features par fenêtre de 0,5 s (audio + vidéo) + labels, prêtes pour le BiGRU.
+
+Une `Sequence` = une vidéo entière : un tableau par modalité, tous de même longueur T
+(l'audio et la vidéo peuvent différer d'une ou deux fenêtres en fin de vidéo : on coupe à la plus courte).
+
+Modalités :
+    mert   (T, 13, 768)  float16  toutes les couches de MERT (le modèle apprend leur mélange)
+    panns  (T, 2048)     float16  embedding Cnn14
+    video  (T, 38)       float32  24 features brutes traitées par VideoFeatureProcessor (fit sur le train)
+    panns_ctx (T, 21)    float32  contraste au morceau + voix, depuis les probas PANNs (features/audio/context.py)
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from solodetection.data.annotations import Recording
+from solodetection.data.labels import window_instruments, window_labels
+from solodetection.features.audio.context import audio_context
+from solodetection.features.store import load_features
+from solodetection.features.video.processing import VideoFeatureProcessor
+from solodetection.utils.paths import feature_file
+
+MODALITIES = ("mert", "panns", "video", "panns_ctx")
+AUDIO_DIRS = {"mert": "mert/MERT-v1-95M", "panns": "panns/Cnn14"}
+
+
+@dataclass
+class Sequence:
+    name: str
+    feats: dict[str, np.ndarray]           # modalité -> (T, ...)
+    y: np.ndarray | None = None            # (T,) uint8, 1 = solo
+    mask: np.ndarray | None = None         # (T,) bool, False = ignoré dans la loss
+    inst: np.ndarray | None = None         # (T,) int64, famille du soliste, -1 hors solo
+    rec: Recording | None = None
+    extra: dict = field(default_factory=dict)  # ex. probs PANNs et features vidéo brutes (baseline)
+
+    def __len__(self) -> int:
+        arrays = list(self.feats.values()) or list(self.extra.values()) or [self.y]
+        return len(arrays[0])
+
+
+def load_raw(feat_dir, video_name: str, modalities, video_input: str = "video_v2",
+             window_s: float = 0.5) -> dict[str, np.ndarray]:
+    """Features en cache d'une vidéo, non traitées. `panns_probs` et `video_raw` servent à la baseline."""
+    out: dict[str, np.ndarray] = {}
+    if "mert" in modalities:
+        out["mert"] = load_features(feature_file(feat_dir, AUDIO_DIRS["mert"], video_name))[0]["emb"]
+    if "panns" in modalities or "panns_ctx" in modalities:
+        arrays, meta = load_features(feature_file(feat_dir, AUDIO_DIRS["panns"], video_name))
+        out["panns_probs"] = arrays["probs"]
+        if "panns" in modalities:
+            out["panns"] = arrays["emb"]
+        if "panns_ctx" in modalities:
+            out["panns_ctx"] = audio_context(arrays["probs"], meta["labels"], window_s)
+    if "video" in modalities:
+        out["video_raw"] = load_features(feature_file(feat_dir, video_input, video_name))[0]["X"]
+    return out
+
+
+def video_feature_names(feat_dir, video_name: str, video_input: str = "video_v2") -> list[str]:
+    return load_features(feature_file(feat_dir, video_input, video_name))[1]["feature_names"]
+
+
+def fit_video_processor(raw: dict[str, dict], names_in: list[str], train_names: list[str],
+                        window_s: float) -> VideoFeatureProcessor:
+    """Statistiques de traitement vidéo apprises sur les vidéos du TRAIN uniquement."""
+    return VideoFeatureProcessor(names_in, window_s=window_s).fit([raw[n]["video_raw"] for n in train_names])
+
+
+def make_sequence(name: str, raw: dict[str, np.ndarray], modalities, processor: VideoFeatureProcessor | None,
+                  rec: Recording | None = None, window_s: float = 0.5, margin_s: float = 1.0) -> Sequence:
+    """Assemble les modalités demandées (coupées à la même longueur) + labels si `rec` est donné."""
+    feats: dict[str, np.ndarray] = {}
+    for m in modalities:
+        if m == "video":
+            if processor is None:
+                raise ValueError("modalité video : il faut un VideoFeatureProcessor (fit sur le train)")
+            feats["video"] = processor.transform(raw["video_raw"])
+        else:
+            feats[m] = raw[m]
+    extra = {k: raw[k] for k in ("panns_probs", "video_raw") if k in raw}
+    T = min(len(a) for a in list(feats.values()) + list(extra.values()))
+    feats = {k: v[:T] for k, v in feats.items()}
+    extra = {k: v[:T] for k, v in extra.items()}
+    seq = Sequence(name=name, feats=feats, rec=rec, extra=extra)
+    if rec is not None:
+        seq.y, seq.mask = window_labels(rec, T, window_s, margin_s)
+        seq.inst = window_instruments(rec, T, window_s)
+    return seq
+
+
+def gt_segments(rec: Recording) -> list[tuple[float, float, int]]:
+    """Solos annotés : (début s, fin s, indice de famille), triés."""
+    from solodetection.data.instruments import family_index
+
+    return sorted((s.start_s, s.end_s, family_index(s.instrument)) for s in rec.solos)
+
+
+def sample_batch(seqs: list[Sequence], batch_size: int, crop: int, rng: np.random.Generator) -> dict:
+    """Extraits aléatoires de `crop` fenêtres (vidéo tirée au prorata de sa durée), complétés par du padding.
+
+    Renvoie des tableaux numpy : feats[m] (B, L, ...), y, mask, inst (B, L), lengths (B,).
+    """
+    lens = np.array([len(s) for s in seqs], dtype=np.float64)
+    idx = rng.choice(len(seqs), size=batch_size, p=lens / lens.sum())
+    parts = []
+    for i in idx:
+        s = seqs[i]
+        L = min(crop, len(s))
+        a = int(rng.integers(0, len(s) - L + 1))
+        parts.append((s, a, L))
+    return _pad([(s, a, a + L) for s, a, L in parts])
+
+
+def full_batch(seq: Sequence) -> dict:
+    """Une vidéo entière (batch de taille 1), pour la validation et la prédiction."""
+    return _pad([(seq, 0, len(seq))])
+
+
+def _pad(items: list[tuple[Sequence, int, int]]) -> dict:
+    B, Lmax = len(items), max(b - a for _, a, b in items)
+    first = items[0][0]
+    out = {"feats": {}, "lengths": np.array([b - a for _, a, b in items], np.int64)}
+    for m, arr in first.feats.items():
+        buf = np.zeros((B, Lmax) + arr.shape[1:], dtype=arr.dtype)
+        for k, (s, a, b) in enumerate(items):
+            buf[k, : b - a] = s.feats[m][a:b]
+        out["feats"][m] = buf
+    if first.y is not None:
+        out["y"] = np.zeros((B, Lmax), np.float32)
+        out["mask"] = np.zeros((B, Lmax), bool)        # padding = ignoré
+        out["inst"] = np.full((B, Lmax), -1, np.int64)
+        for k, (s, a, b) in enumerate(items):
+            out["y"][k, : b - a] = s.y[a:b]
+            out["mask"][k, : b - a] = s.mask[a:b]
+            out["inst"][k, : b - a] = s.inst[a:b]
+    return out

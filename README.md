@@ -6,9 +6,9 @@ Montreux Jazz Festival (1970–2020).
 ## Principe
 
 ```
-vidéo .mp4 ─┬─ audio ─► MERT, PANNs (figés) ──────────────┐
-            │                                             ├─► 1 ligne de features / 0,5 s ─► BiGRU / TCN ─► solo oui/non
-            └─ image ─► YOLO-Pose + tracking + CLIP ──────┘        (même grille pour tout)        (à venir)
+vidéo .mp4 ─┬─ audio ─► MERT, PANNs (figés) ──────────────┐                                  ┌─► p(solo)
+            │                                             ├─► 1 ligne de features / 0,5 s ─► BiGRU ─┤             ─► solos : début, fin, instrument
+            └─ image ─► YOLO-Pose + tracking + CLIP ──────┘        (même grille pour tout)           └─► p(instrument)
 ```
 
 - **Extracteurs pré-entraînés figés** : avec ~200 solos annotés, entraîner ces gros modèles mènerait au
@@ -211,7 +211,12 @@ src/solodetection/
     windowing.py      grille de 0,5 s      store.py   lecture/écriture .npz
     audio/            io (ffmpeg), MERT, PANNs
     video/            pose_tracking, framing, kinematics, instruments, video_features
-  models/ training/ evaluation/ baselines/    (à venir)
+  data/               + dataset (séquences pour le BiGRU), instruments (7 familles), labels
+  models/             projections, Modality Dropout, BiGRU, SoloDetector (2 têtes)
+  training/           boucle d'entraînement, checkpoints
+  inference/          décodage en solos, ensemble des folds, extraction d'une nouvelle vidéo
+  evaluation/         métriques (fenêtres, segments, instrument), rapport
+  baselines/          instrument zero-shot (PANNs + CLIP)
   utils/              paths ($MJF_DATA_ROOT), config
 annotations/          CSV de référence (versionné)
 tests/                tests sur données synthétiques
@@ -271,6 +276,88 @@ modèle dira ce qui sert vraiment.
 
 Précautions contre le surapprentissage (63 vidéos de train) : arrêt de l'entraînement quand la validation ne
 s'améliore plus, dropout + Modality Dropout, modèle petit.
+
+## Modèle BiGRU — solos + instrument
+
+**But** : pour une vidéo de concert, la liste des solos avec leur début, leur fin et la famille de l'instrument.
+
+```powershell
+.venv\Scripts\python.exe scripts/train.py                       # 1 fold (split.val_fold), pour itérer vite
+.venv\Scripts\python.exe scripts/train.py --folds all           # 5 folds : chiffres de validation croisée + modèle final
+.venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns --name audio_seul   # ablation
+.venv\Scripts\python.exe scripts/train.py --folds all --config configs/regularized.yaml --name bigru_reg   # modèle plus petit
+.venv\Scripts\python.exe scripts/retune.py --run outputs/runs/bigru_mert_panns_video   # rechoisir le décodage sans réentraîner
+.venv\Scripts\python.exe scripts/predict.py --run outputs/runs/bigru_mert_panns_video --video "C:\...\concert.mp4"
+.venv\Scripts\python.exe scripts/evaluate.py --run outputs/runs/bigru_mert_panns_video   # TEST : une seule fois, à la fin
+```
+
+`train.py` lit les features du cache (`video_v2` pour la vidéo, réglable dans `data.video_features`) ; il ne
+charge jamais le test. `predict.py` accepte un .mp4 quelconque (features calculées dans `outputs/predict_cache/`)
+ou le nom d'une vidéo du dataset, et écrit `outputs/predictions/<vidéo>.json` / `.csv`.
+
+**Modèle** (`models/fusion.py`, ~360 000 paramètres) :
+
+| Élément | Choix | Pourquoi |
+|---|---|---|
+| MERT | moyenne pondérée **apprise** des 13 couches (chaque couche normalisée) | la meilleure couche n'est pas connue d'avance ; les poids appris sont dans `report.json` |
+| Projections | une par modalité, LayerNorm → Linear → 64 valeurs | échelles comparables, pas de statistiques à calculer pour l'audio |
+| Modality Dropout | chaque modalité masquée avec p = 0,3 par extrait (au moins une gardée) | robustesse aux vidéos floues ; permet de prédire sans vidéo |
+| BiGRU | 2 couches, 64 par direction, séquences « packées » | voit avant et après chaque instant ; le padding ne fausse pas le sens arrière |
+| 2 têtes | p(solo) par fenêtre + p(instrument) par fenêtre | la tête instrument n'apprend que sur les fenêtres de solo : « si c'est un solo, lequel ? » |
+
+**Modalité `panns_ctx`** (`features/audio/context.py`, 21 valeurs, calculées au chargement depuis les probas PANNs
+du cache, sans ré-extraction) : ajoutée après l'analyse des erreurs du 1er run. Les solos ratés étaient presque
+toujours les mêmes (67 en commun entre deux runs, 36 attendus par hasard), et les faux positifs souvent des
+passages chantés. Elle donne au modèle :
+- le **contraste au morceau** : chaque famille d'instrument comparée à son niveau habituel dans la vidéo entière
+  (z-score borné à ±5). Le BiGRU, entraîné sur des extraits de 2 min, ne connaît pas ce niveau. La famille qui
+  ressort le plus, lissée sur 16 s, a une AUC solo / pas solo de **0,765** seule ;
+- la **voix** : probabilités PANNs de chant et de parole. « Singing » seule a une AUC de **0,78** (inversée).
+
+Pas de LayerNorm d'entrée pour cette modalité (valeurs déjà à l'échelle). Ablation : `--modalities mert,panns,video`.
+
+**Instrument** : 7 familles (`data/instruments.py`) : guitare, saxophone, claviers (piano, synthé, orgue), cuivres,
+basse (dont contrebasse), batterie (dont percussions), autre (flûte, violon, clarinette, harmonica). Avec 4 flûtes ou
+2 clarinettes, des classes plus fines ne s'apprendraient pas. Ce sont les familles des features vidéo CLIP.
+
+**Entraînement** (`training/trainer.py`) : extraits aléatoires de 2 min, validation sur les vidéos entières.
+Loss = BCE(solo) sur les fenêtres non masquées + 0,5 × CE(instrument) sur les fenêtres de solo, avec des poids de
+classe ∝ 1/√fréquence (65 guitares contre 4 flûtes). AdamW, arrêt après 20 époques sans progrès de la validation.
+La meilleure époque est choisie sur la loss de validation (`train.select_on`). Essayé : la choisir sur l'AP de
+p(solo) améliore l'AP des fenêtres (0,790 → 0,816) mais dégrade le F1 des solos avec instrument (0,585 → 0,535).
+
+**Décodage** (`inference/postprocess.py`) : lissage de p(solo), seuil **à hystérésis**, trous courts comblés, zones
+courtes retirées. Hystérésis : une zone s'étend tant que p(solo) ≥ `low` et n'est gardée que si elle atteint `threshold`
+au moins une fois. Un seuil unique ne gardait souvent que le milieu d'un solo (bords à p ≈ 0,4) : le run `panns_ctx`
+avait 33 de ces fragments (IoU < 0,5), contre 13 pour la base.
+Ensuite, chaque zone est **découpée là où l'instrument change** : 33 des 111 paires de solos consécutifs s'enchaînent sans
+pause (sax puis guitare), une seule zone « solo » en contient alors plusieurs. Un morceau d'instrument plus court que
+`min_part_s` est fusionné avec son voisin. Ce seuil est séparé de `min_solo_s` : avant, un solo de sax de 15 s au milieu
+d'une zone était absorbé quand `min_solo_s` = 22 s, même quand la tête instrument voyait le changement.
+Les 7 paramètres (seuils haut et bas, lissages, durées minimales) sont choisis par grille sur la validation, en maximisant
+le F1 avec le bon instrument. `low` et `min_part_s` valent `null` par défaut (= ancien comportement), donc les anciens
+`decode_params.json` restent valides. **Résultat (redécodage CV)** : la grille ne retient ni l'hystérésis ni
+`min_part_s` pour le modèle de base (F1 avec instrument 0,585, inchangé). Pour `panns_ctx`, elle garde seulement
+`min_part_s` = 15 s et un lissage plus fort (0,537 → 0,542). Le décodage n'est donc pas le goulot.
+
+**Modèle final = ensemble des 5 folds** (`inference/predictor.py`) : moyenne des probabilités des 5 modèles, décodage
+avec les paramètres choisis sur toutes les prédictions hors-fold. Pas de réentraînement sur tout le dev : il
+faudrait deviner le nombre d'époques sans validation, et la moyenne de 5 modèles est plus stable.
+
+**Métriques** (`evaluation/`) :
+
+| Niveau | Mesure |
+|---|---|
+| Fenêtres | AUC, AP, F1 de p(solo) (fenêtres à ±1 s d'une borne ignorées) |
+| Solos | un solo prédit et un solo annoté se correspondent si IoU ≥ 0,5 : précision, rappel, F1, **F1 avec le bon instrument** (le chiffre principal), erreur médiane sur le début et la fin |
+| Instrument seul | sur les solos **annotés** : tête apprise vs **baseline zero-shot**, exactitude et exactitude équilibrée |
+
+**Baseline zero-shot** (`baselines/zero_shot.py`, aucun entraînement) : probabilités AudioSet de PANNs + CLIP de la
+vidéo, regroupées par famille. PANNs entend tout le groupe (le piano qui accompagne un sax reste fort) : chaque famille
+est donc comparée à son niveau habituel dans le morceau, et la famille qui « monte » pendant le segment est retenue.
+
+**Attention** : les chiffres de validation sont un peu optimistes (le seuil et l'arrêt sont choisis sur la
+validation). Le chiffre honnête est celui du test, à calculer une seule fois, quand tous les choix sont faits.
 
 ## Pistes vidéo à discuter
 

@@ -24,3 +24,14 @@ def window_labels(rec: Recording, n_windows: int, window_s: float = 0.5,
             for b in (s.start_s, s.end_s):
                 mask &= np.abs(t - b) >= ignore_margin_s
     return y.astype(np.uint8), mask
+
+
+def window_instruments(rec: Recording, n_windows: int, window_s: float = 0.5) -> np.ndarray:
+    """Famille de l'instrument soliste par fenêtre (indice dans FAMILIES), -1 hors solo."""
+    from solodetection.data.instruments import family_index
+
+    t = (np.arange(n_windows) + 0.5) * window_s
+    inst = np.full(n_windows, -1, np.int64)
+    for s in rec.solos:
+        inst[(t >= s.start_s) & (t < s.end_s)] = family_index(s.instrument)
+    return inst
