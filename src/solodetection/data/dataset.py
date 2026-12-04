@@ -8,6 +8,11 @@ Modalités :
     panns  (T, 2048)     float16  embedding Cnn14
     video  (T, 38)       float32  24 features brutes traitées par VideoFeatureProcessor (fit sur le train)
     panns_ctx (T, 21)    float32  contraste au morceau + voix, depuis les probas PANNs (features/audio/context.py)
+
+Option `song_norm` : MERT et PANNs sont centrés-réduits PAR VIDÉO (moyenne et écart-type sur toute la
+vidéo, par dimension). Il ne reste que ce qui change par rapport au reste du morceau, et les différences
+d'enregistrement entre concerts (1974 vs 2019) disparaissent. Aucune statistique du train : marche
+aussi pour une nouvelle vidéo, entière.
 """
 
 from __future__ import annotations
@@ -25,6 +30,14 @@ from solodetection.utils.paths import feature_file
 
 MODALITIES = ("mert", "panns", "video", "panns_ctx")
 AUDIO_DIRS = {"mert": "mert/MERT-v1-95M", "panns": "panns/Cnn14"}
+SONG_NORM_MODALITIES = ("mert", "panns")
+
+
+def song_normalize(x: np.ndarray, eps: float = 1e-3) -> np.ndarray:
+    """Centre-réduit chaque dimension sur l'axe du temps (axe 0) ; garde le dtype d'entrée."""
+    x32 = np.asarray(x, np.float32)
+    mu, sd = x32.mean(axis=0, keepdims=True), x32.std(axis=0, keepdims=True)
+    return ((x32 - mu) / (sd + eps)).astype(x.dtype)
 
 
 @dataclass
@@ -71,14 +84,18 @@ def fit_video_processor(raw: dict[str, dict], names_in: list[str], train_names: 
 
 
 def make_sequence(name: str, raw: dict[str, np.ndarray], modalities, processor: VideoFeatureProcessor | None,
-                  rec: Recording | None = None, window_s: float = 0.5, margin_s: float = 1.0) -> Sequence:
-    """Assemble les modalités demandées (coupées à la même longueur) + labels si `rec` est donné."""
+                  rec: Recording | None = None, window_s: float = 0.5, margin_s: float = 1.0,
+                  song_norm: bool = False) -> Sequence:
+    """Assemble les modalités demandées (coupées à la même longueur) + labels si `rec` est donné.
+    song_norm : MERT et PANNs centrés-réduits sur la vidéo (voir en tête du module)."""
     feats: dict[str, np.ndarray] = {}
     for m in modalities:
         if m == "video":
             if processor is None:
                 raise ValueError("modalité video : il faut un VideoFeatureProcessor (fit sur le train)")
             feats["video"] = processor.transform(raw["video_raw"])
+        elif song_norm and m in SONG_NORM_MODALITIES:
+            feats[m] = song_normalize(raw[m])
         else:
             feats[m] = raw[m]
     extra = {k: raw[k] for k in ("panns_probs", "video_raw") if k in raw}

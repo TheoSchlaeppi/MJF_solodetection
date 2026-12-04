@@ -64,6 +64,8 @@ def main() -> int:
     p.add_argument("--modalities", default=None, help="ex. mert,panns,video (défaut : model.modalities du config)")
     p.add_argument("--name", default=None, help="nom du run (défaut : bigru_<modalités>)")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    p.add_argument("--song-norm", action="store_true",
+                   help="MERT et PANNs centrés-réduits par vidéo (défaut : data.song_norm du config)")
     p.add_argument("--max-epochs", type=int, default=None, help="remplace train.max_epochs (ex. 2 pour tester)")
     args = p.parse_args()
 
@@ -78,14 +80,15 @@ def main() -> int:
     window_s = float(cfg["data"]["window_s"])
     video_input = cfg["data"].get("video_features", "video_v2")
     margin = float(tcfg.get("ignore_margin_s", 1.0))
-    run_dir = repo_path("outputs/runs") / (args.name or "bigru_" + "_".join(mods))
+    song_norm = args.song_norm or bool(cfg["data"].get("song_norm", False))
+    run_dir = repo_path("outputs/runs") / (args.name or "bigru_" + "_".join(mods) + ("_songnorm" if song_norm else ""))
 
     recs = load_recordings(repo_path("annotations/solos_timecodes_split.csv"))
     folds = parse_folds(args.folds, cfg, recs)
     dev = [r for r in recs if r.split == "dev"]   # le test n'est jamais chargé ici
     feat_dir = features_root(cfg["data"]["features_dir"])
 
-    print(f"Run {run_dir.name} | modalités {mods} | folds {folds} | device {args.device}")
+    print(f"Run {run_dir.name} | modalités {mods} | song_norm {song_norm} | folds {folds} | device {args.device}")
     print(f"Chargement des features de {len(dev)} vidéos de dev depuis {feat_dir} ...")
     t0 = time.time()
     # Toutes les modalités sont chargées, même celles que le modèle n'utilise pas : la baseline
@@ -100,7 +103,7 @@ def main() -> int:
         print(f"\n=== Fold {fold} ===")
         splits = split_recordings(dev, fold)
         proc = fit_video_processor(raw, names_in, [r.video_filename for r in splits["train"]], window_s)
-        seqs = {s: [make_sequence(r.video_filename, raw[r.video_filename], mods, proc, r, window_s, margin)
+        seqs = {s: [make_sequence(r.video_filename, raw[r.video_filename], mods, proc, r, window_s, margin, song_norm)
                     for r in splits[s]] for s in ("train", "val")}
         print(f"  train {len(seqs['train'])} vidéos, val {len(seqs['val'])} vidéos")
 
@@ -121,7 +124,7 @@ def main() -> int:
 
         out = run_dir / f"fold{fold}"
         save_checkpoint(out / "model.pt", model, families=list(FAMILIES), window_s=window_s, fold=fold,
-                        video_input=video_input, video_processor=proc.state() if "video" in mods else None,
+                        video_input=video_input, song_norm=song_norm, video_processor=proc.state() if "video" in mods else None,
                         decode_params=params.to_dict(), train_info={k: v for k, v in info.items() if k != "history"})
         (out / "report.json").write_text(to_json(report), encoding="utf-8")
         (out / "history.json").write_text(to_json(info["history"]), encoding="utf-8")
@@ -137,6 +140,7 @@ def main() -> int:
         report = evaluate(oof, params, FAMILIES, window_s, panns_labels, names_in)
         report["folds"] = folds
         report["modalities"] = mods
+        report["song_norm"] = song_norm
         (run_dir / "decode_params.json").write_text(to_json(params.to_dict()), encoding="utf-8")
         (run_dir / "cv_report.json").write_text(to_json(report), encoding="utf-8")
         print(f"  paramètres de décodage communs {params.to_dict()}")

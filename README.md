@@ -216,7 +216,7 @@ src/solodetection/
   training/           boucle d'entraînement, checkpoints
   inference/          décodage en solos, ensemble des folds, extraction d'une nouvelle vidéo
   evaluation/         métriques (fenêtres, segments, instrument), rapport
-  baselines/          instrument zero-shot (PANNs + CLIP)
+  baselines/          instrument zero-shot (PANNs + CLIP), régression logistique sans modèle temporel
   utils/              paths ($MJF_DATA_ROOT), config
 annotations/          CSV de référence (versionné)
 tests/                tests sur données synthétiques
@@ -287,6 +287,8 @@ s'améliore plus, dropout + Modality Dropout, modèle petit.
 .venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns --name audio_seul   # ablation
 .venv\Scripts\python.exe scripts/train.py --folds all --config configs/regularized.yaml --name bigru_reg   # modèle plus petit
 .venv\Scripts\python.exe scripts/retune.py --run outputs/runs/bigru_mert_panns_video   # rechoisir le décodage sans réentraîner
+.venv\Scripts\python.exe scripts/train_baseline.py --folds all --modalities mert,panns,video                 # baseline : chaque fenêtre seule
+.venv\Scripts\python.exe scripts/train_baseline.py --folds all --modalities mert,panns,video --context-s 16  # baseline + moyenne ±8 s
 .venv\Scripts\python.exe scripts/predict.py --run outputs/runs/bigru_mert_panns_video --video "C:\...\concert.mp4"
 .venv\Scripts\python.exe scripts/evaluate.py --run outputs/runs/bigru_mert_panns_video   # TEST : une seule fois, à la fin
 ```
@@ -355,6 +357,33 @@ faudrait deviner le nombre d'époques sans validation, et la moyenne de 5 modèl
 **Baseline zero-shot** (`baselines/zero_shot.py`, aucun entraînement) : probabilités AudioSet de PANNs + CLIP de la
 vidéo, regroupées par famille. PANNs entend tout le groupe (le piano qui accompagne un sax reste fort) : chaque famille
 est donc comparée à son niveau habituel dans le morceau, et la famille qui « monte » pendant le segment est retenue.
+
+**Baseline régression logistique** (`baselines/logistic.py`, `scripts/train_baseline.py`, CPU, quelques secondes
+par fold) : mêmes features, mêmes folds, même décodage et mêmes fichiers de sortie que le BiGRU, mais **sans modèle
+temporel**. Une régression logistique pour p(solo), une autre (multinomiale, classes équilibrées) pour l'instrument ;
+MERT = moyenne des 13 couches. Deux variantes :
+- `logreg_mert_panns_video` : chaque fenêtre de 0,5 s est classée seule ;
+- `logreg_ctx16_mert_panns_video` (`--context-s 16`) : on ajoute la moyenne des features sur ± 8 s.
+
+La comparaison avec le BiGRU (`cv_report.json`) dit ce qu'apporte la lecture du temps. Si la variante `ctx16`
+rattrape le BiGRU, c'est le contexte qui compte, pas l'architecture récurrente.
+
+**Normalisation de l'audio par morceau** (option `--song-norm` de `train.py` et `train_baseline.py`, ou
+`data.song_norm: true`) : MERT et PANNs sont centrés-réduits sur chaque vidéo (moyenne et écart-type sur toute la
+vidéo, par dimension). Il ne reste que ce qui change par rapport au reste du morceau, et les différences
+d'enregistrement entre concerts (1974 vs 2019) disparaissent. Sans ré-extraction, et applicable à une nouvelle vidéo.
+L'option est enregistrée dans le modèle et réappliquée par `predict.py` / `evaluate.py`. Les runs prennent le
+suffixe `_songnorm`. Ordre conseillé : baseline d'abord (quelques minutes), BiGRU ensuite si elle progresse.
+**Résultat (CV)** : moins bien que la base, F1 avec instrument 0,534 contre 0,585. Les faux positifs passent de 34
+à 55 et les fragments de 26 à 46. Le modèle apprend plus vite et sur-apprend plus tôt (meilleures époques 2 à 4
+contre 5 à 13). Les enregistrements récents (2010-2029) progressent (35 → 43 solos sur 66), mais les anciens
+(1970-1989) reculent (22 → 18 sur 43). Mettre chaque dimension à variance 1 dans un vieil enregistrement peu
+contrasté amplifie ses petites variations (bruit, public), que le modèle prend pour des solos.
+
+```powershell
+.venv\Scripts\python.exe scripts/train_baseline.py --folds all --modalities mert,panns,video --song-norm
+.venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns,video --song-norm
+```
 
 **Attention** : les chiffres de validation sont un peu optimistes (le seuil et l'arrêt sont choisis sur la
 validation). Le chiffre honnête est celui du test, à calculer une seule fois, quand tous les choix sont faits.

@@ -6,6 +6,7 @@ data:
   features_dir: features
   video_features: video_v2   # sous-dossier des 24 features vidéo brutes (vitesses corrigées)
   window_s: 0.5
+  song_norm: false   # true = MERT et PANNs centrés-réduits par vidéo (scripts/train*.py --song-norm)
 
 audio:
   mert: true

@@ -45,8 +45,9 @@ class Ensemble:
     def probabilities(self, name: str, raw: dict) -> tuple[np.ndarray, np.ndarray]:
         """Moyenne des p(solo), p(instrument) des modèles. `raw` : sortie de dataset.load_raw."""
         outs = []
-        for model, proc, _ in self.members:
-            seq = make_sequence(name, raw, model.modalities, proc, window_s=self.window_s)
+        for model, proc, ck in self.members:
+            seq = make_sequence(name, raw, model.modalities, proc, window_s=self.window_s,
+                                song_norm=bool(ck.get("song_norm", False)))
             outs.append(predict(model, seq, self.device))
         T = min(len(o[0]) for o in outs)
         return (np.mean([o[0][:T] for o in outs], axis=0), np.mean([o[1][:T] for o in outs], axis=0))

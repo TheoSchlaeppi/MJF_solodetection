@@ -251,3 +251,48 @@ def test_gt_segments_and_full_batch():
     assert gt_segments(r) == [(5.0, 10.0, 1), (30.0, 40.0, 2)]
     b = full_batch(fake_seq(33, 0))
     assert b["feats"]["mert"].shape == (1, 33, 3, DIMS["mert"]) and b["lengths"].tolist() == [33]
+
+
+# --- baseline régression logistique ----------------------------------------------------------
+def test_logistic_baseline_learns_solo_and_instrument():
+    from solodetection.baselines.logistic import fit_logistic, window_features
+
+    rng = np.random.default_rng(0)
+    K, seqs = len(FAMILIES), []
+    for v in range(6):
+        T, y, inst = 200, np.zeros(200, np.uint8), np.full(200, -1, np.int64)
+        y[60:140] = 1; inst[60:140] = v % 2                      # solo, famille 0 ou 1
+        mert = rng.standard_normal((T, 13, DIMS["mert"])).astype(np.float16)
+        panns = rng.standard_normal((T, DIMS["panns"])).astype(np.float32)
+        mert[y == 1, :, 0] += 2.0                                # signal « solo » dans MERT
+        panns[inst >= 0, 0] += np.where(inst[inst >= 0] == 0, 2.0, -2.0)   # signal instrument
+        seqs.append(Sequence(f"v{v}", {"mert": mert, "panns": panns}, y, np.ones(T, bool), inst))
+    assert window_features(seqs[0]).shape == (200, DIMS["mert"] + DIMS["panns"])
+    assert window_features(seqs[0], context_s=8.0).shape == (200, 2 * (DIMS["mert"] + DIMS["panns"]))
+    for ctx in (0.0, 8.0):
+        model = fit_logistic(seqs[:4], K, context_s=ctx, C=1.0)
+        for s in seqs[4:]:
+            ps, pi = model.predict(s)
+            assert ps.shape == (200,) and pi.shape == (200, K) and np.allclose(pi.sum(1), 1, atol=1e-5)
+            assert average_precision(ps, s.y) > 0.9
+            assert (pi[s.inst >= 0].mean(0).argmax()) == s.inst[100]
+            assert pi[:, 2:].max() == 0                          # familles absentes du train : 0
+
+
+def test_song_norm_centers_audio_per_video_only():
+    from solodetection.data.dataset import make_sequence, song_normalize
+
+    rng = np.random.default_rng(1)
+    T = 50
+    raw = {"mert": (5 + 3 * rng.standard_normal((T, 13, 4))).astype(np.float16),
+           "panns": (2 + rng.standard_normal((T, 6))).astype(np.float32),
+           "panns_ctx": rng.standard_normal((T, 21)).astype(np.float32)}
+    x = song_normalize(raw["panns"])
+    assert x.dtype == np.float32 and np.allclose(x.mean(0), 0, atol=1e-5) and np.allclose(x.std(0), 1, atol=1e-2)
+    assert song_normalize(raw["mert"]).dtype == np.float16
+    assert np.allclose(song_normalize(np.ones((T, 3), np.float32)), 0)           # dimension constante : pas de NaN
+    s = make_sequence("v", raw, ["mert", "panns", "panns_ctx"], None, song_norm=True)
+    assert abs(float(s.feats["mert"].astype(np.float32).mean())) < 1e-2
+    assert np.array_equal(s.feats["panns_ctx"], raw["panns_ctx"])               # déjà relatif : inchangé
+    s0 = make_sequence("v", raw, ["panns"], None)
+    assert np.array_equal(s0.feats["panns"], raw["panns"])                       # défaut : inchangé
