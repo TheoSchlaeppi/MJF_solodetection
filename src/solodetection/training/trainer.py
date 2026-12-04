@@ -2,7 +2,11 @@
 
 Loss = BCE(solo) sur les fenêtres non masquées
      + inst_loss_weight × CE(instrument) sur les fenêtres de solo seulement,
-       avec des poids de classe ∝ 1/√fréquence (65 guitares contre 4 flûtes).
+       avec des poids de classe ∝ 1/√fréquence (65 guitares contre 4 flûtes)
+     [+ boundary_loss_weight × BCE(frontière) si le modèle a la tête frontière : sur toutes les
+       fenêtres réelles (y compris près des bornes, ignorées par la BCE solo), cible douce de
+       data/labels.window_boundaries. Les frontières sont rares (~2 % des fenêtres) : une fenêtre
+       pèse 1 + (boundary_pos_weight - 1) × cible, sinon le modèle répondrait toujours « non ».]
 Entraînement sur des extraits aléatoires de `crop_s` secondes ; validation sur les vidéos entières.
 
 Choix de la meilleure époque (`select_on`) :
@@ -32,7 +36,7 @@ from solodetection.models import SoloDetector
 DEFAULT_TRAIN = {
     "crop_s": 120.0, "batch_size": 16, "steps_per_epoch": 50, "max_epochs": 150, "patience": 20,
     "lr": 1e-3, "weight_decay": 1e-2, "inst_loss_weight": 0.5, "grad_clip": 1.0, "seed": 42,
-    "select_on": "loss",
+    "select_on": "loss", "boundary_loss_weight": 1.0, "boundary_pos_weight": 10.0,
 }
 SELECT_ON = ("ap", "ap_inst", "loss")
 
@@ -40,7 +44,7 @@ SELECT_ON = ("ap", "ap_inst", "loss")
 def to_torch(batch: dict, device) -> dict:
     out = {"feats": {m: torch.from_numpy(a).to(device) for m, a in batch["feats"].items()},
            "lengths": torch.from_numpy(batch["lengths"])}
-    for k in ("y", "mask", "inst"):
+    for k in ("y", "mask", "inst", "valid", "bound"):
         if k in batch:
             out[k] = torch.from_numpy(batch[k]).to(device)
     return out
@@ -60,36 +64,64 @@ def class_weights(seqs: list[Sequence], n_classes: int) -> np.ndarray:
     return w
 
 
-def compute_loss(solo_logit, inst_logit, b: dict, cw: torch.Tensor, inst_w: float) -> tuple[torch.Tensor, dict]:
+def boundary_loss(bound_logit, b: dict, pos_w: float) -> torch.Tensor:
+    """BCE pondérée sur la cible douce « frontière », sur les fenêtres réelles (pas le padding)."""
+    v = b["valid"]
+    if not v.any():
+        return bound_logit.sum() * 0
+    target = b["bound"][v]
+    w = 1.0 + (pos_w - 1.0) * target
+    per = F.binary_cross_entropy_with_logits(bound_logit[v], target, reduction="none")
+    return (w * per).sum() / w.sum()
+
+
+def compute_loss(outputs, b: dict, cw: torch.Tensor, inst_w: float, bound_w: float = 1.0,
+                 bound_pos_w: float = 10.0) -> tuple[torch.Tensor, dict]:
+    """outputs = sortie du modèle : (solo, instrument) ou (solo, instrument, frontière)."""
+    solo_logit, inst_logit = outputs[0], outputs[1]
     m = b["mask"]
     bce = F.binary_cross_entropy_with_logits(solo_logit[m], b["y"][m]) if m.any() else solo_logit.sum() * 0
     sel = m & (b["inst"] >= 0)
     ce = (F.cross_entropy(inst_logit[sel], b["inst"][sel], weight=cw) if sel.any() else inst_logit.sum() * 0)
-    return bce + inst_w * ce, {"bce": float(bce.detach()), "ce": float(ce.detach())}
+    loss, parts = bce + inst_w * ce, {"bce": float(bce.detach()), "ce": float(ce.detach())}
+    if len(outputs) > 2:
+        bl = boundary_loss(outputs[2], b, bound_pos_w)
+        loss = loss + bound_w * bl
+        parts["bnd"] = float(bl.detach())
+    return loss, parts
 
 
 @torch.no_grad()
-def predict(model: SoloDetector, seq: Sequence, device) -> tuple[np.ndarray, np.ndarray]:
-    """Vidéo entière -> p(solo) (T,), p(instrument) (T, K)."""
+def predict(model: SoloDetector, seq: Sequence, device) -> tuple[np.ndarray, ...]:
+    """Vidéo entière -> p(solo) (T,), p(instrument) (T, K) [, p(frontière) (T,) si le modèle l'a]."""
     model.eval()
     b = to_torch(full_batch(seq), device)
-    solo, inst = model(b["feats"], b["lengths"])
-    return torch.sigmoid(solo)[0].cpu().numpy(), inst.softmax(-1)[0].cpu().numpy()
+    out = model(b["feats"], b["lengths"])
+    res = (torch.sigmoid(out[0])[0].cpu().numpy(), out[1].softmax(-1)[0].cpu().numpy())
+    if len(out) > 2:
+        res += (torch.sigmoid(out[2])[0].cpu().numpy(),)
+    return res
 
 
 @torch.no_grad()
-def evaluate_val(model, seqs: list[Sequence], cw, inst_w: float, device) -> dict:
-    """Loss (moyenne par vidéo) + AP de p(solo) + exactitude instrument équilibrée, sur la validation."""
+def evaluate_val(model, seqs: list[Sequence], cw, inst_w: float, device, bound_w: float = 1.0,
+                 bound_pos_w: float = 10.0) -> dict:
+    """Loss (moyenne par vidéo) + AP de p(solo) + exactitude instrument équilibrée, sur la validation.
+    Avec la tête frontière : + AP de p(frontière) (fenêtres à moins de ~0,9 s d'une frontière = positives)."""
     model.eval()
     tot, parts, n = 0.0, {"bce": 0.0, "ce": 0.0}, 0
-    P, Y, M, I_true, I_pred = [], [], [], [], []
+    P, Y, M, I_true, I_pred, PB, YB = [], [], [], [], [], [], []
     for s in seqs:
         b = to_torch(full_batch(s), device)
-        solo, inst = model(b["feats"], b["lengths"])
-        loss, d = compute_loss(solo, inst, b, cw, inst_w)
+        out = model(b["feats"], b["lengths"])
+        solo, inst = out[0], out[1]
+        loss, d = compute_loss(out, b, cw, inst_w, bound_w, bound_pos_w)
         tot += float(loss)
-        parts = {k: parts[k] + d[k] for k in parts}
+        parts = {k: parts.get(k, 0.0) + d[k] for k in d}
         n += 1
+        if len(out) > 2 and s.bound is not None:
+            PB.append(torch.sigmoid(out[2])[0].cpu().numpy())
+            YB.append(s.bound >= 0.5)
         P.append(torch.sigmoid(solo)[0].cpu().numpy())
         Y.append(s.y)
         M.append(s.mask)
@@ -101,8 +133,11 @@ def evaluate_val(model, seqs: list[Sequence], cw, inst_w: float, device) -> dict
     recalls = [float((p[t == k] == k).mean()) for k in np.unique(t)]
     ap = average_precision(P[M], Y[M])
     inst_bacc = float(np.mean(recalls)) if recalls else float("nan")
-    return {"loss": tot / max(n, 1), **{k: v / max(n, 1) for k, v in parts.items()},
-            "ap": ap, "inst_bacc": inst_bacc, "ap_inst": (ap + inst_bacc) / 2}
+    out = {"loss": tot / max(n, 1), **{k: v / max(n, 1) for k, v in parts.items()},
+           "ap": ap, "inst_bacc": inst_bacc, "ap_inst": (ap + inst_bacc) / 2}
+    if PB:
+        out["bnd_ap"] = average_precision(np.concatenate(PB), np.concatenate(YB))
+    return out
 
 
 def selection_score(val: dict, select_on: str) -> float:
@@ -132,13 +167,15 @@ def train(model: SoloDetector, train_seqs: list[Sequence], val_seqs: list[Sequen
         tr = []
         for _ in range(int(c["steps_per_epoch"])):
             b = to_torch(sample_batch(train_seqs, int(c["batch_size"]), crop, rng), device)
-            loss, _ = compute_loss(*model(b["feats"], b["lengths"]), b, cw, c["inst_loss_weight"])
+            loss, _ = compute_loss(model(b["feats"], b["lengths"]), b, cw, c["inst_loss_weight"],
+                                   c["boundary_loss_weight"], c["boundary_pos_weight"])
             opt.zero_grad(set_to_none=True)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), c["grad_clip"])
             opt.step()
             tr.append(float(loss.detach()))
-        val = (evaluate_val(model, val_seqs, cw, c["inst_loss_weight"], device) if val_seqs
+        val = (evaluate_val(model, val_seqs, cw, c["inst_loss_weight"], device,
+                            c["boundary_loss_weight"], c["boundary_pos_weight"]) if val_seqs
                else {"loss": float(np.mean(tr))})
         history.append({"epoch": epoch, "train_loss": float(np.mean(tr)), **{f"val_{k}": v for k, v in val.items()}})
         score = selection_score(val, select_on)
@@ -148,9 +185,10 @@ def train(model: SoloDetector, train_seqs: list[Sequence], val_seqs: list[Sequen
         else:
             bad += 1
         nan = float("nan")
+        bnd = f" | frontière {val['bnd']:.4f} AP {val['bnd_ap']:.3f}" if "bnd_ap" in val else ""
         log(f"  époque {epoch:3d} | train {np.mean(tr):.4f} | val {val['loss']:.4f} "
             f"(bce {val.get('bce', nan):.4f}, ce {val.get('ce', nan):.4f}) | "
-            f"AP {val.get('ap', nan):.3f} inst {val.get('inst_bacc', nan):.3f}"
+            f"AP {val.get('ap', nan):.3f} inst {val.get('inst_bacc', nan):.3f}{bnd}"
             f"{' *' if improved else ''} | {time.time() - t0:.1f} s")
         if bad >= int(c["patience"]):
             break

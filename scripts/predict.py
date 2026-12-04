@@ -56,8 +56,8 @@ def main() -> int:
         raise SystemExit(f"Introuvable : ni un fichier, ni une vidéo du cache de features : {args.video}")
 
     raw = load_raw(cache, name, ens.modalities, ens.video_input, ens.window_s)
-    p_solo, p_inst = ens.probabilities(name, raw)
-    segs = ens.segments(p_solo, p_inst)
+    p_solo, p_inst, p_bound = ens.probabilities(name, raw)
+    segs = ens.segments(p_solo, p_inst, p_bound)
 
     rows = [{"debut": format_time(s.start_s), "fin": format_time(s.end_s), "debut_s": round(s.start_s, 1),
              "fin_s": round(s.end_s, 1), "instrument": ens.families[s.family],

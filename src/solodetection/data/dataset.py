@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from solodetection.data.annotations import Recording
-from solodetection.data.labels import window_instruments, window_labels
+from solodetection.data.labels import window_boundaries, window_instruments, window_labels
 from solodetection.features.audio.context import audio_context
 from solodetection.features.store import load_features
 from solodetection.features.video.processing import VideoFeatureProcessor
@@ -49,6 +49,8 @@ class Sequence:
     inst: np.ndarray | None = None         # (T,) int64, famille du soliste, -1 hors solo
     rec: Recording | None = None
     extra: dict = field(default_factory=dict)  # ex. probs PANNs et features vidéo brutes (baseline)
+    bound: np.ndarray | None = None        # (T,) float32, cible douce « frontière de solo » (0..1) ; en
+                                           # dernier pour ne pas décaler les appels positionnels existants
 
     def __len__(self) -> int:
         arrays = list(self.feats.values()) or list(self.extra.values()) or [self.y]
@@ -106,6 +108,7 @@ def make_sequence(name: str, raw: dict[str, np.ndarray], modalities, processor: 
     if rec is not None:
         seq.y, seq.mask = window_labels(rec, T, window_s, margin_s)
         seq.inst = window_instruments(rec, T, window_s)
+        seq.bound = window_boundaries(rec, T, window_s)
     return seq
 
 
@@ -119,7 +122,9 @@ def gt_segments(rec: Recording) -> list[tuple[float, float, int]]:
 def sample_batch(seqs: list[Sequence], batch_size: int, crop: int, rng: np.random.Generator) -> dict:
     """Extraits aléatoires de `crop` fenêtres (vidéo tirée au prorata de sa durée), complétés par du padding.
 
-    Renvoie des tableaux numpy : feats[m] (B, L, ...), y, mask, inst (B, L), lengths (B,).
+    Renvoie des tableaux numpy : feats[m] (B, L, ...), y, mask, inst, bound, valid (B, L), lengths (B,).
+    `valid` = fenêtre réelle (pas du padding) ; la loss frontière l'utilise à la place de `mask`, qui
+    ignore justement les fenêtres proches des frontières.
     """
     lens = np.array([len(s) for s in seqs], dtype=np.float64)
     idx = rng.choice(len(seqs), size=batch_size, p=lens / lens.sum())
@@ -150,8 +155,13 @@ def _pad(items: list[tuple[Sequence, int, int]]) -> dict:
         out["y"] = np.zeros((B, Lmax), np.float32)
         out["mask"] = np.zeros((B, Lmax), bool)        # padding = ignoré
         out["inst"] = np.full((B, Lmax), -1, np.int64)
+        out["valid"] = np.zeros((B, Lmax), bool)
+        out["bound"] = np.zeros((B, Lmax), np.float32)
         for k, (s, a, b) in enumerate(items):
             out["y"][k, : b - a] = s.y[a:b]
             out["mask"][k, : b - a] = s.mask[a:b]
             out["inst"][k, : b - a] = s.inst[a:b]
+            out["valid"][k, : b - a] = True
+            if s.bound is not None:
+                out["bound"][k, : b - a] = s.bound[a:b]
     return out

@@ -18,20 +18,22 @@ from solodetection.evaluation.metrics import aggregate_segments, frame_metrics, 
 from solodetection.inference.postprocess import DecodeParams, decode
 
 
-def evaluate(items: list[tuple[Sequence, np.ndarray, np.ndarray]], params: DecodeParams, families: list[str],
+def evaluate(items: list[tuple], params: DecodeParams, families: list[str],
              window_s: float = 0.5, panns_labels: list[str] | None = None,
              video_names: list[str] | None = None) -> dict:
-    """items : [(séquence annotée, p_solo (T,), p_inst (T, K))]."""
+    """items : [(séquence annotée, p_solo (T,), p_inst (T, K)[, p_frontière (T,)])]."""
     K = len(families)
-    P = np.concatenate([p for _, p, _ in items])
-    Y = np.concatenate([s.y[: len(p)] for s, p, _ in items])
-    M = np.concatenate([s.mask[: len(p)] for s, p, _ in items])
+    P = np.concatenate([it[1] for it in items])
+    Y = np.concatenate([it[0].y[: len(it[1])] for it in items])
+    M = np.concatenate([it[0].mask[: len(it[1])] for it in items])
 
     seg_stats, per_video = [], []
     true, learned, zshot = [], [], []
-    for seq, ps, pi in items:
+    for it in items:
+        seq, ps, pi = it[0], it[1], it[2]
+        pbnd = it[3] if len(it) > 3 else None
         gt = gt_segments(seq.rec)
-        pred = decode(ps, pi, window_s, params)
+        pred = decode(ps, pi, window_s, params, pbnd)
         st = match_segments(pred, gt)
         seg_stats.append(st)
         per_video.append({"video": seq.name, "n_gt": st["n_gt"], "n_pred": st["n_pred"], "tp": st["tp"],

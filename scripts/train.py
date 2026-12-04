@@ -14,6 +14,7 @@ Exemples (depuis la racine du repo) :
     .venv\\Scripts\\python.exe scripts/train.py                          # fold du config (val_fold)
     .venv\\Scripts\\python.exe scripts/train.py --folds all              # 5 folds = modèle final (ensemble)
     .venv\\Scripts\\python.exe scripts/train.py --folds all --modalities mert,panns --name audio_seul
+    .venv\\Scripts\\python.exe scripts/train.py --folds all --boundary   # + tête frontière (solos enchaînés)
 """
 
 from __future__ import annotations
@@ -53,6 +54,11 @@ def parse_folds(arg: str | None, cfg: dict, recs) -> list[int]:
     return dev_folds(recs) if arg == "all" else [int(x) for x in arg.split(",")]
 
 
+def tune_items(preds: list[tuple]) -> list[tuple]:
+    """(séquence, p_solo, p_inst[, p_frontière]) -> (p_solo, p_inst, solos annotés[, p_frontière])."""
+    return [(p[1], p[2], gt_segments(p[0].rec)) + tuple(p[3:4]) for p in preds]
+
+
 def to_json(obj) -> str:
     return json.dumps(obj, ensure_ascii=False, indent=2, default=lambda o: o.item() if hasattr(o, "item") else str(o))
 
@@ -67,6 +73,8 @@ def main() -> int:
     p.add_argument("--song-norm", action="store_true",
                    help="MERT et PANNs centrés-réduits par vidéo (défaut : data.song_norm du config)")
     p.add_argument("--max-epochs", type=int, default=None, help="remplace train.max_epochs (ex. 2 pour tester)")
+    p.add_argument("--boundary", action="store_true",
+                   help="ajouter la tête frontière (défaut : model.boundary_head du config)")
     args = p.parse_args()
 
     cfg = load_config(args.config)
@@ -81,14 +89,17 @@ def main() -> int:
     video_input = cfg["data"].get("video_features", "video_v2")
     margin = float(tcfg.get("ignore_margin_s", 1.0))
     song_norm = args.song_norm or bool(cfg["data"].get("song_norm", False))
-    run_dir = repo_path("outputs/runs") / (args.name or "bigru_" + "_".join(mods) + ("_songnorm" if song_norm else ""))
+    boundary = args.boundary or bool(mcfg.get("boundary_head", False))
+    run_dir = repo_path("outputs/runs") / (args.name or "bigru_" + "_".join(mods) + ("_songnorm" if song_norm else "")
+                                           + ("_boundary" if boundary else ""))
 
     recs = load_recordings(repo_path("annotations/solos_timecodes_split.csv"))
     folds = parse_folds(args.folds, cfg, recs)
     dev = [r for r in recs if r.split == "dev"]   # le test n'est jamais chargé ici
     feat_dir = features_root(cfg["data"]["features_dir"])
 
-    print(f"Run {run_dir.name} | modalités {mods} | song_norm {song_norm} | folds {folds} | device {args.device}")
+    print(f"Run {run_dir.name} | modalités {mods} | song_norm {song_norm} | tête frontière {boundary} | "
+          f"folds {folds} | device {args.device}")
     print(f"Chargement des features de {len(dev)} vidéos de dev depuis {feat_dir} ...")
     t0 = time.time()
     # Toutes les modalités sont chargées, même celles que le modèle n'utilise pas : la baseline
@@ -109,12 +120,11 @@ def main() -> int:
 
         model = SoloDetector(mods, len(FAMILIES), proj_dim=mcfg.get("proj_dim", 64), hidden=mcfg.get("hidden", 64),
                              layers=mcfg.get("layers", 2), dropout=mcfg.get("dropout", 0.3),
-                             modality_p=mcfg.get("modality_dropout", 0.3))
+                             modality_p=mcfg.get("modality_dropout", 0.3), boundary_head=boundary)
         info = train(model, seqs["train"], seqs["val"], tcfg, args.device, window_s)
 
         preds = [(s, *predict(model, s, args.device)) for s in seqs["val"]]
-        params, _ = tune_params([(ps, pi, gt_segments(s.rec)) for s, ps, pi in preds], window_s,
-                                cfg.get("postprocess", {}).get("grid"))
+        params, _ = tune_params(tune_items(preds), window_s, cfg.get("postprocess", {}).get("grid"))
         report = evaluate(preds, params, FAMILIES, window_s, panns_labels, names_in)
         if model.mix is not None:
             report["mert_layer_weights"] = [round(w, 4) for w in model.mix.weights()]
@@ -129,18 +139,19 @@ def main() -> int:
         (out / "report.json").write_text(to_json(report), encoding="utf-8")
         (out / "history.json").write_text(to_json(info["history"]), encoding="utf-8")
         np.savez(out / "val_preds.npz", names=np.array([s.name for s in seqs["val"]]),
-                 **{f"p_solo_{i}": ps for i, (_, ps, _) in enumerate(preds)},
-                 **{f"p_inst_{i}": pi for i, (_, _, pi) in enumerate(preds)})
+                 **{f"p_solo_{i}": p[1] for i, p in enumerate(preds)},
+                 **{f"p_inst_{i}": p[2] for i, p in enumerate(preds)},
+                 **{f"p_bnd_{i}": p[3] for i, p in enumerate(preds) if len(p) > 3})
         oof += preds
 
     if len(folds) > 1:
         print(f"\n=== Validation croisée ({len(folds)} folds, {len(oof)} vidéos hors-fold) ===")
-        params, _ = tune_params([(ps, pi, gt_segments(s.rec)) for s, ps, pi in oof], window_s,
-                                cfg.get("postprocess", {}).get("grid"))
+        params, _ = tune_params(tune_items(oof), window_s, cfg.get("postprocess", {}).get("grid"))
         report = evaluate(oof, params, FAMILIES, window_s, panns_labels, names_in)
         report["folds"] = folds
         report["modalities"] = mods
         report["song_norm"] = song_norm
+        report["boundary_head"] = boundary
         (run_dir / "decode_params.json").write_text(to_json(params.to_dict()), encoding="utf-8")
         (run_dir / "cv_report.json").write_text(to_json(report), encoding="utf-8")
         print(f"  paramètres de décodage communs {params.to_dict()}")

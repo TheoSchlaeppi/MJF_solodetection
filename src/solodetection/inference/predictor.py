@@ -42,18 +42,21 @@ class Ensemble:
         else:  # un seul fold entraîné : ses propres paramètres
             self.params = DecodeParams(**ck0["decode_params"])
 
-    def probabilities(self, name: str, raw: dict) -> tuple[np.ndarray, np.ndarray]:
-        """Moyenne des p(solo), p(instrument) des modèles. `raw` : sortie de dataset.load_raw."""
+    def probabilities(self, name: str, raw: dict) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+        """Moyenne des p(solo), p(instrument) [, p(frontière)] des modèles. `raw` : sortie de dataset.load_raw.
+        p(frontière) = None si aucun modèle n'a la tête frontière."""
         outs = []
         for model, proc, ck in self.members:
             seq = make_sequence(name, raw, model.modalities, proc, window_s=self.window_s,
                                 song_norm=bool(ck.get("song_norm", False)))
             outs.append(predict(model, seq, self.device))
         T = min(len(o[0]) for o in outs)
-        return (np.mean([o[0][:T] for o in outs], axis=0), np.mean([o[1][:T] for o in outs], axis=0))
+        bnd = [o[2][:T] for o in outs if len(o) > 2]
+        return (np.mean([o[0][:T] for o in outs], axis=0), np.mean([o[1][:T] for o in outs], axis=0),
+                np.mean(bnd, axis=0) if bnd else None)
 
-    def segments(self, p_solo: np.ndarray, p_inst: np.ndarray) -> list[Segment]:
-        return decode(p_solo, p_inst, self.window_s, self.params)
+    def segments(self, p_solo: np.ndarray, p_inst: np.ndarray, p_bound: np.ndarray | None = None) -> list[Segment]:
+        return decode(p_solo, p_inst, self.window_s, self.params, p_bound)
 
 
 def format_time(s: float) -> str:

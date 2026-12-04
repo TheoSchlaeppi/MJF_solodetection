@@ -45,10 +45,10 @@ def main() -> int:
     items = []
     for r in test:
         raw = load_raw(feat_dir, r.video_filename, MODALITIES, ens.video_input, ens.window_s)
-        ps, pi = ens.probabilities(r.video_filename, raw)
+        ps, pi, pb = ens.probabilities(r.video_filename, raw)
         # Séquence annotée (labels + features brutes pour la baseline), sans modèle : pas de traitement vidéo.
         seq = make_sequence(r.video_filename, raw, [], None, r, ens.window_s)
-        items.append((seq, ps, pi))
+        items.append((seq, ps, pi) if pb is None else (seq, ps, pi, pb))
 
     names_in = video_feature_names(feat_dir, test[0].video_filename, ens.video_input)
     labels = load_features(feature_file(feat_dir, "panns/Cnn14", test[0].video_filename))[1]["labels"]

@@ -50,12 +50,15 @@ def main() -> int:
             name = str(name)
             raw = load_raw(feat_dir, name, [m for m in MODALITIES if m != "mert"], video_input)  # baseline seule
             seq = make_sequence(name, raw, [], None, recs[name], window_s)
-            items.append((seq, z[f"p_solo_{i}"], z[f"p_inst_{i}"]))
+            item = (seq, z[f"p_solo_{i}"], z[f"p_inst_{i}"])
+            if f"p_bnd_{i}" in z.files:          # run entraîné avec la tête frontière
+                item += (z[f"p_bnd_{i}"],)
+            items.append(item)
     if not items:
         raise SystemExit(f"Aucune prédiction dans {run}/fold*/val_preds.npz (lancer scripts/train.py)")
     print(f"{len(items)} vidéos hors-fold | recherche sur grille ...")
 
-    params, _ = tune_params([(ps, pi, gt_segments(s.rec)) for s, ps, pi in items], window_s,
+    params, _ = tune_params([(it[1], it[2], gt_segments(it[0].rec)) + tuple(it[3:4]) for it in items], window_s,
                             cfg.get("postprocess", {}).get("grid"))
     name0 = items[0][0].name
     report = evaluate(items, params, FAMILIES, window_s,

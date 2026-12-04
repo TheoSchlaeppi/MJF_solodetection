@@ -29,6 +29,7 @@ model:
   layers: 2
   dropout: 0.3
   modality_dropout: 0.3   # proba de masquer une modalité par extrait (au moins une gardée)
+  boundary_head: false    # true (ou train.py --boundary) = 3e tête p(frontière) : sépare les solos enchaînés
 
 train:
   crop_s: 120          # extraits aléatoires de 2 min (un solo dure ~1 min) ; validation sur la vidéo entière
@@ -40,6 +41,8 @@ train:
   lr: 0.001
   weight_decay: 0.01
   inst_loss_weight: 0.5   # loss = BCE(solo) + 0,5 x CE(instrument, fenêtres de solo seulement)
+  boundary_loss_weight: 1.0   # avec la tête frontière : + 1,0 x BCE(frontière, cible douce)
+  boundary_pos_weight: 10.0   # frontières rares (~2 % des fenêtres) : une fenêtre de frontière pèse 10x
   ignore_margin_s: 1.0    # fenêtres ignorées autour des bornes de solo (timecodes approximatifs)
   seed: 42
 

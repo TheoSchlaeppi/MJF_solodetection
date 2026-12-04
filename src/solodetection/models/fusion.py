@@ -7,6 +7,10 @@
 
 La tête instrument n'est entraînée que sur les fenêtres de solo : elle répond à « SI c'est un solo,
 quel instrument ? ». Une modalité absente (None) est remplacée par des zéros, comme au Modality Dropout.
+
+Option `boundary_head` : 3e tête, p(frontière) par fenêtre, « un solo commence ou finit ici ». Elle
+apprend à séparer deux solos qui s'enchaînent (p(solo) reste à 1 tout du long). forward renvoie alors
+(solo, instrument, frontière) ; sans l'option, (solo, instrument) comme avant.
 """
 
 from __future__ import annotations
@@ -25,7 +29,7 @@ NO_INPUT_NORM = {"panns_ctx"}   # déjà à l'échelle (z-scores, probabilités)
 class SoloDetector(nn.Module):
     def __init__(self, modalities, n_instruments: int, input_dims: dict | None = None, mert_layers: int = 13,
                  proj_dim: int = 64, hidden: int = 64, layers: int = 2, dropout: float = 0.3,
-                 modality_p: float = 0.3):
+                 modality_p: float = 0.3, boundary_head: bool = False):
         super().__init__()
         dims = {**INPUT_DIMS, **(input_dims or {})}
         self.modalities = list(modalities)
@@ -38,6 +42,7 @@ class SoloDetector(nn.Module):
         self.drop = nn.Dropout(dropout)
         self.solo_head = nn.Linear(self.temporal.out_dim, 1)
         self.inst_head = nn.Linear(self.temporal.out_dim, n_instruments)
+        self.bound_head = nn.Linear(self.temporal.out_dim, 1) if boundary_head else None
 
     def forward(self, feats: dict[str, torch.Tensor | None], lengths: torch.Tensor):
         ref = next(f for f in feats.values() if f is not None)
@@ -53,7 +58,9 @@ class SoloDetector(nn.Module):
             z.append(self.proj[m](x))
         z = modality_dropout(z, self.modality_p, self.training)
         h = self.drop(self.temporal(torch.cat(z, dim=-1), lengths))
-        return self.solo_head(h).squeeze(-1), self.inst_head(h)
+        if self.bound_head is None:
+            return self.solo_head(h).squeeze(-1), self.inst_head(h)
+        return self.solo_head(h).squeeze(-1), self.inst_head(h), self.bound_head(h).squeeze(-1)
 
     def config(self) -> dict:
         """Arguments du constructeur (sauvegardés dans le checkpoint)."""
@@ -63,4 +70,5 @@ class SoloDetector(nn.Module):
             "proj_dim": self.proj_dim, "hidden": self.temporal.gru.hidden_size,
             "layers": self.temporal.gru.num_layers, "dropout": self.drop.p, "modality_p": self.modality_p,
             "input_dims": {m: self.proj[m].net[2].in_features for m in self.modalities},
+            "boundary_head": self.bound_head is not None,
         }
