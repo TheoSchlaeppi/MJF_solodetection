@@ -3,7 +3,8 @@
     mert  (B,T,13,768) -> LayerMix -> Projection ─┐
     panns (B,T,2048)   -> Projection ─────────────┼─ concat -> BiGRU -> tête solo        (B,T)    logit
     video (B,T,38)     -> Projection ─────────────┤                  -> tête instrument  (B,T,K)  logits
-    panns_ctx (B,T,21) -> Projection ─────────────┘   (contraste au morceau + voix, sans LayerNorm)
+    panns_ctx (B,T,21) -> Projection ─────────────┤   (contraste au morceau + voix, sans LayerNorm)
+    pos   (B,T,4)      -> Projection ─────────────┘   (position dans la vidéo, sans LayerNorm)
 
 La tête instrument n'est entraînée que sur les fenêtres de solo : elle répond à « SI c'est un solo,
 quel instrument ? ». Une modalité absente (None) est remplacée par des zéros, comme au Modality Dropout.
@@ -22,8 +23,10 @@ from .modality_dropout import modality_dropout
 from .projection import LayerMix, Projection
 from .temporal import BiGRU
 
-INPUT_DIMS = {"mert": 768, "panns": 2048, "video": 38, "panns_ctx": 21}
-NO_INPUT_NORM = {"panns_ctx"}   # déjà à l'échelle (z-scores, probabilités) : pas de LayerNorm d'entrée
+INPUT_DIMS = {"mert": 768, "panns": 2048, "video": 38, "panns_ctx": 21, "pos": 4}
+# Déjà à l'échelle (z-scores, probabilités, positions dans [0, 1]) : pas de LayerNorm d'entrée. Pour pos
+# (4 valeurs), une LayerNorm effacerait l'information en ramenant chaque fenêtre à moyenne 0, variance 1.
+NO_INPUT_NORM = {"panns_ctx", "pos"}
 
 
 class SoloDetector(nn.Module):
