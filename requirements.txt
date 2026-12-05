@@ -14,3 +14,5 @@ lap>=0.5.12           # association des pistes (ByteTrack)
 tqdm
 pillow
 clip @ git+https://github.com/ultralytics/CLIP.git   # CLIP : classer les musiciens, vocabulaire de YOLO-World
+insightface           # ArcFace (visage) : identités des musiciens, modalité pid (features/video/person_id.py)
+onnxruntime           # moteur d'InsightFace ; DINOv2 (corps) passe par transformers, déjà requis

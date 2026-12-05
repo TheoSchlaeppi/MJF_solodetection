@@ -10,6 +10,8 @@ Modalités :
     panns_ctx (T, 21)    float32  contraste au morceau + voix, depuis les probas PANNs (features/audio/context.py)
     pos    (T, 4)        float32  position dans la vidéo (position_features) : calculée sur la vidéo ENTIÈRE,
                                   donc juste aussi dans les extraits de 2 min de l'entraînement
+    pid    (T, 7)        float32  qui est à l'image : identités visage ArcFace + corps DINOv2 regroupées sur la
+                                  vidéo entière (features/video/person_id.py), calculées après la coupe à T
 
 Option `song_norm` : MERT et PANNs sont centrés-réduits PAR VIDÉO (moyenne et écart-type sur toute la
 vidéo, par dimension). Il ne reste que ce qui change par rapport au reste du morceau, et les différences
@@ -30,7 +32,8 @@ from solodetection.features.store import load_features
 from solodetection.features.video.processing import VideoFeatureProcessor
 from solodetection.utils.paths import feature_file
 
-MODALITIES = ("mert", "panns", "video", "panns_ctx", "pos")
+MODALITIES = ("mert", "panns", "video", "panns_ctx", "pos", "pid")
+PID_DIR = "person_id/arcface_dinov2"   # vecteurs de scripts/extract_person_id.py
 AUDIO_DIRS = {"mert": "mert/MERT-v1-95M", "panns": "panns/Cnn14"}
 SONG_NORM_MODALITIES = ("mert", "panns")
 POS_SCALES_S = (30.0, 120.0)   # horizons de la modalité pos : les introductions, puis le début du morceau
@@ -90,7 +93,21 @@ def load_raw(feat_dir, video_name: str, modalities, video_input: str = "video_v2
             out["panns_ctx"] = audio_context(arrays["probs"], meta["labels"], window_s)
     if "video" in modalities:
         out["video_raw"] = load_features(feature_file(feat_dir, video_input, video_name))[0]["X"]
+    if "pid" in modalities:   # facultatif : plusieurs scripts demandent toutes les modalités d'un coup
+        f = feature_file(feat_dir, PID_DIR, video_name)
+        if f.is_file():
+            out["pid_src"] = load_person_ids(f)
     return out
+
+
+def load_person_ids(path) -> dict[str, np.ndarray]:
+    """Vecteurs visage + corps d'une vidéo et ses identités (regroupées une fois, sur la vidéo entière)."""
+    from solodetection.features.video.person_id import cluster_identities
+
+    z = np.load(path)
+    src = {k: z[k] for k in ("time_s", "face_emb", "face_ok", "body_emb")}
+    src["labels"], _ = cluster_identities(src["face_emb"], src["face_ok"], src["body_emb"])
+    return src
 
 
 def video_feature_names(feat_dir, video_name: str, video_input: str = "video_v2") -> list[str]:
@@ -110,8 +127,8 @@ def make_sequence(name: str, raw: dict[str, np.ndarray], modalities, processor: 
     song_norm : MERT et PANNs centrés-réduits sur la vidéo (voir en tête du module)."""
     feats: dict[str, np.ndarray] = {}
     for m in modalities:
-        if m == "pos":
-            continue   # calculée après la coupe à la longueur commune (dépend de T)
+        if m in ("pos", "pid"):
+            continue   # calculées après la coupe à la longueur commune (dépendent de T)
         if m == "video":
             if processor is None:
                 raise ValueError("modalité video : il faut un VideoFeatureProcessor (fit sur le train)")
@@ -125,7 +142,17 @@ def make_sequence(name: str, raw: dict[str, np.ndarray], modalities, processor: 
     feats = {k: v[:T] for k, v in feats.items()}
     extra = {k: v[:T] for k, v in extra.items()}
     if "pos" in modalities:
-        feats = {m: (position_features(T, window_s) if m == "pos" else feats[m]) for m in modalities}
+        feats["pos"] = position_features(T, window_s)
+    if "pid" in modalities:
+        from solodetection.features.video.person_id import window_features
+
+        if "pid_src" not in raw:
+            raise FileNotFoundError(f"modalité pid : pas de vecteurs {PID_DIR} pour {name} "
+                                    "(lancer scripts/extract_person_id.py --videos all)")
+        s = raw["pid_src"]
+        feats["pid"] = window_features(s["time_s"], s["labels"], s["face_emb"], s["face_ok"], s["body_emb"],
+                                       T, window_s)
+    feats = {m: feats[m] for m in modalities}   # ordre des modalités demandé
     seq = Sequence(name=name, feats=feats, rec=rec, extra=extra)
     if rec is not None:
         seq.y, seq.mask = window_labels(rec, T, window_s, margin_s)

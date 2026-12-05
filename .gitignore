@@ -245,3 +245,6 @@ __marimo__/
 outputs/*
 !outputs/.gitkeep
 .pytest_tmp/
+
+# Poids des modèles téléchargés (CLIP, InsightFace, DINOv2)
+weights/
