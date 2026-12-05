@@ -45,6 +45,15 @@ def test_load_groups_solos_by_file(csv_path):
     assert recs[2].split == "test" and recs[2].fold is None
 
 
+def test_video_without_solo(tmp_path):
+    p = tmp_path / "split.csv"
+    p.write_text("﻿" + HEADER + _row("k1", "00:00:10:00", "00:00:20:00", "dev", 0)
+                 + _row("k2", "", "", "dev", 1, inst=""), encoding="utf-8")
+    recs = load_recordings(p)
+    assert [r.recording_key for r in recs] == ["k1", "k2"]
+    assert len(recs[0].solos) == 1 and recs[1].solos == [] and recs[1].fold == 1
+
+
 def test_split_by_fold(csv_path):
     recs = load_recordings(csv_path)
     assert dev_folds(recs) == [0, 1]

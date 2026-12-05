@@ -3,6 +3,10 @@
 Une ligne du CSV = un solo. On regroupe les lignes par fichier vidéo/audio pour
 obtenir une `Recording` : ses solos (en secondes) et son groupe de découpage
 (split test/dev, fold de validation croisée, période).
+
+Une vidéo SANS solo est décrite par une seule ligne aux timecodes vides
+(recording_tc_in et recording_tc_out) : elle donne une `Recording` sans solo, qui
+compte en entraînement et en évaluation (toute détection y est un faux positif).
 """
 
 from __future__ import annotations
@@ -62,6 +66,8 @@ def load_recordings(csv_path: str | Path, fps: float = DEFAULT_FPS) -> list[Reco
                     split=row.get("split", "").strip(),
                     fold=int(fold) if fold else None,
                 )
+            if not row["recording_tc_in"].strip() and not row["recording_tc_out"].strip():
+                continue   # vidéo sans solo
             recs[key].solos.append(
                 Solo(
                     start_s=timecode_to_seconds(row["recording_tc_in"], fps),
