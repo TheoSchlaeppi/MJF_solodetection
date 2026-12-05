@@ -246,6 +246,34 @@ def test_model_with_context_modality_has_no_input_layernorm():
     assert solo.shape == (2, 30) and inst.shape == (2, 30, len(FAMILIES))
 
 
+def test_position_features_and_pos_modality():
+    from solodetection.data.dataset import make_sequence, position_features, sample_batch
+
+    p = position_features(600, 0.5)                      # vidéo de 300 s
+    assert p.shape == (600, 4) and p.dtype == np.float32
+    assert p[0, 0] == np.float32(0.25 / 30) and p[0, 1] == 1.0     # début : loin de la fin
+    assert p[-1, 1] == np.float32(0.25 / 30) and p[-1, 0] == 1.0   # fin : loin du début
+    assert p[119, 0] == 1.0                                         # 59,75 s > 30 s : saturé
+    assert np.isclose(p[119, 2], 59.75 / 120)                      # horizon 120 s : pas encore saturé
+    assert position_features(0).shape == (0, 4)
+
+    rng = np.random.default_rng(0)
+    raw = {"panns": rng.standard_normal((50, 6)).astype(np.float32),
+           "panns_probs": rng.random((48, 5)).astype(np.float32)}  # 2 fenêtres de moins : coupe à 48
+    s = make_sequence("v", raw, ["panns", "pos"], None, rec([(5.0, 10.0, "piano")]))
+    assert list(s.feats) == ["panns", "pos"] and len(s) == 48
+    assert np.array_equal(s.feats["pos"], position_features(48))
+    # un extrait garde la position dans la vidéo ENTIÈRE (pas « début d'extrait = début de vidéo »)
+    b = sample_batch([s], 4, crop=10, rng=np.random.default_rng(3))
+    first = b["feats"]["pos"][:, 0, 0]
+    assert (first > 0.25 / 30).any()
+
+    m = SoloDetector(["panns", "pos"], len(FAMILIES), input_dims={"panns": 6}, proj_dim=8, hidden=8)
+    assert isinstance(m.proj["pos"].net[0], torch.nn.Identity) and m.config()["input_dims"]["pos"] == 4
+    solo, inst = m({"panns": torch.randn(2, 30, 6), "pos": torch.rand(2, 30, 4)}, torch.tensor([30, 20]))
+    assert solo.shape == (2, 30)
+
+
 def test_gt_segments_and_full_batch():
     r = rec([(30.0, 40.0, "piano"), (5.0, 10.0, "saxophone")])
     assert gt_segments(r) == [(5.0, 10.0, 1), (30.0, 40.0, 2)]

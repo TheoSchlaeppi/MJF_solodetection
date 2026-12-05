@@ -8,6 +8,8 @@ Modalités :
     panns  (T, 2048)     float16  embedding Cnn14
     video  (T, 38)       float32  24 features brutes traitées par VideoFeatureProcessor (fit sur le train)
     panns_ctx (T, 21)    float32  contraste au morceau + voix, depuis les probas PANNs (features/audio/context.py)
+    pos    (T, 4)        float32  position dans la vidéo (position_features) : calculée sur la vidéo ENTIÈRE,
+                                  donc juste aussi dans les extraits de 2 min de l'entraînement
 
 Option `song_norm` : MERT et PANNs sont centrés-réduits PAR VIDÉO (moyenne et écart-type sur toute la
 vidéo, par dimension). Il ne reste que ce qui change par rapport au reste du morceau, et les différences
@@ -28,9 +30,25 @@ from solodetection.features.store import load_features
 from solodetection.features.video.processing import VideoFeatureProcessor
 from solodetection.utils.paths import feature_file
 
-MODALITIES = ("mert", "panns", "video", "panns_ctx")
+MODALITIES = ("mert", "panns", "video", "panns_ctx", "pos")
 AUDIO_DIRS = {"mert": "mert/MERT-v1-95M", "panns": "panns/Cnn14"}
 SONG_NORM_MODALITIES = ("mert", "panns")
+POS_SCALES_S = (30.0, 120.0)   # horizons de la modalité pos : les introductions, puis le début du morceau
+
+
+def position_features(T: int, window_s: float = 0.5, scales_s=POS_SCALES_S) -> np.ndarray:
+    """(T, 2 × len(scales_s)) float32 : pour chaque horizon H, min(t, H) / H et min(durée - t, H) / H,
+    avec t le centre de la fenêtre. 0 = tout au bord de la vidéo, 1 = à plus de H secondes du bord.
+
+    Le BiGRU apprend sur des extraits de 2 min tirés au hasard : chaque extrait commence comme un début
+    de vidéo, il ne peut donc pas savoir seul qu'il est dans l'introduction (où les faux positifs
+    s'accumulent : 11 des 26 zones courtes supprimées commencent dans les 10 premières secondes)."""
+    t = (np.arange(T) + 0.5) * window_s
+    rest = T * window_s - t
+    cols = []
+    for h in scales_s:
+        cols += [np.minimum(t, h) / h, np.minimum(rest, h) / h]
+    return np.stack(cols, axis=1).astype(np.float32) if T else np.zeros((0, 2 * len(scales_s)), np.float32)
 
 
 def song_normalize(x: np.ndarray, eps: float = 1e-3) -> np.ndarray:
@@ -90,6 +108,8 @@ def make_sequence(name: str, raw: dict[str, np.ndarray], modalities, processor: 
     song_norm : MERT et PANNs centrés-réduits sur la vidéo (voir en tête du module)."""
     feats: dict[str, np.ndarray] = {}
     for m in modalities:
+        if m == "pos":
+            continue   # calculée après la coupe à la longueur commune (dépend de T)
         if m == "video":
             if processor is None:
                 raise ValueError("modalité video : il faut un VideoFeatureProcessor (fit sur le train)")
@@ -102,6 +122,8 @@ def make_sequence(name: str, raw: dict[str, np.ndarray], modalities, processor: 
     T = min(len(a) for a in list(feats.values()) + list(extra.values()))
     feats = {k: v[:T] for k, v in feats.items()}
     extra = {k: v[:T] for k, v in extra.items()}
+    if "pos" in modalities:
+        feats = {m: (position_features(T, window_s) if m == "pos" else feats[m]) for m in modalities}
     seq = Sequence(name=name, feats=feats, rec=rec, extra=extra)
     if rec is not None:
         seq.y, seq.mask = window_labels(rec, T, window_s, margin_s)
