@@ -1,6 +1,6 @@
 """Pilote « qui joue ? » (2/2) : l'image distingue-t-elle deux solos enchaînés du même instrument ?
 
-Ne lit que les embeddings de scripts/pilot_person_embeddings.py (outputs/pilot_identity/*.npz) et le CSV
+Ne lit que les embeddings de scripts/pilot_person_embeddings.py (data/features/person_clip/ViT-B-32/) et le CSV
 d'annotations : aucune vidéo.
 
 Trois groupes de paires de segments, mesurés de la même façon (identity.segment_separation) :
@@ -28,9 +28,10 @@ import numpy as np  # noqa: E402
 from solodetection.data.annotations import load_recordings  # noqa: E402
 from solodetection.data.dataset import gt_segments  # noqa: E402
 from solodetection.features.video.identity import segment_separation  # noqa: E402
-from solodetection.utils.paths import repo_path  # noqa: E402
+from solodetection.utils.paths import features_root, repo_path  # noqa: E402
 
-EMB_DIR = REPO_ROOT / "outputs" / "pilot_identity"
+EMB_DIR = features_root() / "person_clip" / "ViT-B-32"
+REPORT_DIR = REPO_ROOT / "outputs" / "pilot_identity"
 PAIR_GAP_S = 20.0
 HALF_MIN_S = 20.0
 
@@ -96,7 +97,8 @@ def main() -> int:
     if missing:
         print(f"\n{len(missing)} paire(s) ignorée(s) : moins de {args.min_n} images de la personne principale.")
 
-    out = emb_dir / "report.csv"
+    REPORT_DIR.mkdir(parents=True, exist_ok=True)
+    out = REPORT_DIR / "report.csv"
     with out.open("w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=list(rows[0]))
         w.writeheader(); w.writerows(rows)

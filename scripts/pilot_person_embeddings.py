@@ -6,7 +6,8 @@ la cible du pilote. Le test n'est jamais traité.
 Pour chaque vidéo : la personne principale vient des squelettes déjà extraits (features/pose/), seules
 ~2 images par seconde sont décodées, découpées autour de cette personne et passées dans CLIP. Seuls les
 embeddings sont enregistrés (aucune image) :
-    outputs/pilot_identity/<vidéo>.npz   time_s, frame, box_xyxyn, area, shot, emb (N, 512) float16
+    data/features/person_clip/ViT-B-32/<vidéo>.npz   time_s, frame, box_xyxyn, area, shot, emb (N, 512) float16
+(même rangement que mert/MERT-v1-95M, panns/Cnn14 : <extracteur>/<modèle>/<vidéo>.npz)
 
 Les vidéos sont lues dans $MJF_DATA_ROOT/<data.videos_dir> (voir .env.example), hors du repo.
 Ensuite : scripts/pilot_identity_report.py (ne lit que ces .npz).
@@ -34,7 +35,7 @@ from solodetection.features.video.identity import ClipEmbedder, embed_samples, p
 from solodetection.features.video.pose_tracking import load_tracks  # noqa: E402
 from solodetection.utils.paths import data_root, feature_file, features_root, repo_path  # noqa: E402
 
-OUT_DIR = REPO_ROOT / "outputs" / "pilot_identity"
+EXTRACTOR = "person_clip/ViT-B-32"   # dossier dans features/ (embedding CLIP de la personne principale)
 PAIR_GAP_S = 20.0
 
 
@@ -69,13 +70,14 @@ def main() -> int:
     feat_dir = features_root(cfg["data"]["features_dir"])
     device = args.device or default_device()
     names = pilot_videos()
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    out_dir = feat_dir / EXTRACTOR
+    out_dir.mkdir(parents=True, exist_ok=True)
     print(f"{len(names)} vidéo(s) du pilote | une image toutes les {args.every_s:g} s | device {device}")
 
     embed = ClipEmbedder(device=device)
     failed = []
     for i, name in enumerate(names, 1):
-        out = OUT_DIR / (Path(name).stem + ".npz")
+        out = feature_file(feat_dir, EXTRACTOR, name)
         if out.exists() and not args.overwrite:
             print(f"[{i}/{len(names)}] déjà fait : {out.name}")
             continue
@@ -92,7 +94,7 @@ def main() -> int:
         print(f"[{i}/{len(names)}] {Path(name).stem[:60]} : {len(keep)} images | {time.time() - t0:.0f} s")
     for name, why in failed:
         print(f"ÉCHEC {name} : {why}")
-    print(f"Embeddings dans {OUT_DIR}")
+    print(f"Embeddings dans {out_dir}")
     return 1 if failed else 0
 
 
