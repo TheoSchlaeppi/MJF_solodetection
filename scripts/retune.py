@@ -43,17 +43,22 @@ def main() -> int:
     feat_dir = features_root(cfg["data"]["features_dir"])
     recs = {r.video_filename: r for r in load_recordings(repo_path("annotations/solos_timecodes_split.csv"))}
 
-    items = []
+    items, skipped = [], []
     for f in sorted(run.glob("fold*/val_preds.npz")):
         z = np.load(f)
         for i, name in enumerate(z["names"]):
             name = str(name)
+            if name not in recs:   # vidéo retirée du CSV depuis le run (ex. annotations hors vidéo)
+                skipped.append(name)
+                continue
             raw = load_raw(feat_dir, name, [m for m in MODALITIES if m != "mert"], video_input)  # baseline seule
             seq = make_sequence(name, raw, [], None, recs[name], window_s)
             item = (seq, z[f"p_solo_{i}"], z[f"p_inst_{i}"])
             if f"p_bnd_{i}" in z.files:          # run entraîné avec la tête frontière
                 item += (z[f"p_bnd_{i}"],)
             items.append(item)
+    if skipped:
+        print(f"{len(skipped)} vidéo(s) du run absente(s) du CSV, ignorée(s) : " + " | ".join(skipped))
     if not items:
         raise SystemExit(f"Aucune prédiction dans {run}/fold*/val_preds.npz (lancer scripts/train.py)")
     print(f"{len(items)} vidéos hors-fold | recherche sur grille ...")
