@@ -210,7 +210,8 @@ src/solodetection/
   features/
     windowing.py      grille de 0,5 s      store.py   lecture/écriture .npz
     audio/            io (ffmpeg), MERT, PANNs
-    video/            pose_tracking, framing, kinematics, instruments, video_features
+    video/            pose_tracking, framing, kinematics, instruments, video_features,
+                      identity (pilote CLIP), person_id (ArcFace + DINOv2, modalité pid)
   data/               + dataset (séquences pour le BiGRU), instruments (7 familles), labels
   models/             projections, Modality Dropout, BiGRU, SoloDetector (2 têtes)
   training/           boucle d'entraînement, checkpoints
@@ -230,6 +231,8 @@ tests/                tests sur données synthétiques
 - Vieilles vidéos (basse résolution) : points du corps et instruments moins fiables ; les features de
   fiabilité le signalent au modèle.
 - Le réalisateur coupe souvent vers le soliste avec 1-3 s de retard : le BiGRU bidirectionnel doit le compenser.
+- Deux solos consécutifs du même instrument sont fusionnés ou ratés (0/15 séparés). L'identité des musiciens à
+  l'image ne suffit pas à les couper (voir « Identité des musiciens »).
 
 ## Traitement des features vidéo (fait)
 
@@ -387,6 +390,60 @@ contrasté amplifie ses petites variations (bruit, public), que le modèle prend
 
 **Attention** : les chiffres de validation sont un peu optimistes (le seuil et l'arrêt sont choisis sur la
 validation). Le chiffre honnête est celui du test, à calculer une seule fois, quand tous les choix sont faits.
+
+### Identité des musiciens (modalité `pid`) : testée, non retenue
+
+**Le problème visé** : deux solos consécutifs **du même instrument** (guitare puis guitare, écart ≤ 20 s ; 15 paires
+dans le dev). L'audio ne voit pas la jonction, et le découpage par changement d'instrument non plus : ces paires
+finissent fusionnées en un seul solo ou ratées. Idée : reconnaître **qui** est à l'image, au-delà des coupes de plan,
+pour savoir quand un autre musicien prend la main. ByteTrack ne suit une personne qu'à l'intérieur d'un plan ; il
+fallait une mémoire de l'apparence sur toute la vidéo.
+
+**Pilote CLIP** (`scripts/pilot_person_embeddings.py`, `pilot_identity_report.py`) : l'embedding CLIP générique de
+la personne principale distingue surtout les plans, l'éclairage et le décor, pas les personnes. Abandonné.
+
+**ArcFace + DINOv2** (`features/video/person_id.py`) : pour la personne principale (squelettes de `features/pose/`),
+une image toutes les 0,5 s, on garde un vecteur de **visage** (InsightFace `buffalo_l`, ArcFace, 512 valeurs, si un
+visage est visible) et un vecteur de **corps** (DINOv2 `facebook/dinov2-base`, 768 valeurs). Les visages sont
+regroupés en identités sur la vidéo entière (classification hiérarchique, similarité ≥ 0,4) ; une image sans visage
+est rattachée à l'identité dont le corps ressemble le plus (similarité ≥ 0,5). Les vecteurs bruts n'entrent pas dans
+le modèle : la modalité `pid` en résume **7 valeurs par fenêtre**, toutes dans [0, 1] (pas de LayerNorm d'entrée) :
+identité connue, part de l'écran de cette identité, `pid_switch` (l'identité qui dominait les 10 s d'avant est-elle
+encore là dans les 10 s d'après ?), nouveauté du visage et du corps, temps de présence continue avant / après.
+Le modèle passe de 363 000 à 388 000 paramètres. Visage détecté sur 68 % des images (médiane par vidéo, 37 à 97 %).
+
+```bash
+MJF_DATA_ROOT=... .venv/bin/python scripts/extract_person_id.py       # → features/person_id/arcface_dinov2/ (163 Mo pour 99 vidéos)
+.venv/bin/python scripts/person_id_report.py                          # diagnostic sans entraînement
+.venv/bin/python scripts/train.py --folds all --modalities mert,panns,video,pid --device mps
+```
+
+**Diagnostic** (`person_id_report.py`, fenêtres de 20 s de part et d'autre) : l'identité majoritaire change dans
+**39/43 (91 %)** des enchaînements d'instruments différents, mais aussi au milieu de **36/106 (34 %)** des solos (même
+musicien, la caméra change de cible), et dans 8/15 des paires du même instrument. L'identité est bien reconnue, mais
+elle suit le montage autant que le soliste.
+
+**Résultats (CV, 79 vidéos, tous les runs sur le même Mac)** :
+
+| Run | F1 solos | F1 avec instrument | AP fenêtres | erreur début / fin | paires même instrument séparées |
+|---|---|---|---|---|---|
+| `mert,panns,video` (référence Mac) | **0,597** | **0,574** | 0,773 | 3,5 / 5,0 s | 0/15 (11 fusionnées) |
+| + `pid` | 0,579 | 0,545 | **0,784** | **3,0 / 3,5 s** | 0/15 (8 fusionnées) |
+| + tête frontière (`--boundary`) | 0,564 | 0,547 | 0,759 | 3,5 / 4,0 s | 0/15 (10 fusionnées) |
+| + `pid` + tête frontière | 0,573 | 0,527 | 0,768 | 3,0 / 6,0 s | 0/15 (10 fusionnées) |
+
+- `pid` aide un peu l'AP, les bornes des solos et l'instrument (CE de validation 0,34 contre 0,41 au fold 0), mais pas
+  le F1 des solos. Les écarts (0,02-0,03) sont de l'ordre de la variation d'un run à l'autre.
+- Avec la tête frontière, la grille de décodage ne coupe **jamais** (`bound_threshold` = null). Aux jonctions des
+  paires, p(frontière) ne monte pas plus haut qu'au milieu des solos. Avec ~12 paires d'entraînement par fold, le
+  réseau n'a pas assez d'exemples pour apprendre où couper, même avec l'information d'identité.
+- **Couper au décodage sur `pid_switch`**, sans réentraîner (prédictions hors-fold, même grille que la tête
+  frontière, seuils jusqu'à 0,95) : la grille choisit encore de ne pas couper. Coupe forcée à 0,9 : 5/15 paires
+  séparées, mais 102/171 vrais solos coupés en deux, 517 solos prédits au lieu de 174, F1 0,23.
+
+**Conclusion** : la piste n'est pas retenue. `pid` n'est pas dans `model.modalities` par défaut. Le code, les
+tests et les features restent disponibles (`load_raw` ignore les fichiers absents). Les solos enchaînés du même
+instrument restent une limite connue : il faudrait plus d'exemples annotés, ou un signal audio de transition.
 
 ## Pistes vidéo à discuter
 
