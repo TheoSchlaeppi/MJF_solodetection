@@ -38,7 +38,7 @@ class Recording:
     video_filename: str
     audio_filename: str
     period: str
-    split: str  # "test" ou "dev"
+    split: str  # "test", "dev" ou "exclu"
     fold: int | None  # fold de validation croisée (None pour le test)
     solos: list[Solo] = field(default_factory=list)
 

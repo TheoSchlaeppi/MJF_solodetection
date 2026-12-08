@@ -88,6 +88,8 @@ def load_items(run: Path) -> list[dict]:
         z = np.load(f)
         for i, name in enumerate(z["names"]):
             rec = recs[str(name)]
+            if rec.split == "exclu":   # run antérieur à l'exclusion de la vidéo
+                continue
             if rec.split != "dev":
                 raise SystemExit(f"{name} n'est pas une vidéo de dev : le test ne sert pas ici")
             items.append({"name": str(name), "fold": int(f.parent.name[4:]), "gt": gt_segments(rec),

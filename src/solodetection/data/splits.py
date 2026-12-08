@@ -6,6 +6,7 @@ Ici on ne fait que le lire :
   - test  : split == "test" (jamais utilisé pendant le développement)
   - val   : split == "dev" et fold == val_fold
   - train : les autres folds de dev
+  - exclu : vidéo écartée (fichier tronqué, annotation indécidable), dans aucun groupe
 
 Les features sont extraites pour tous les fichiers indépendamment du découpage
 (les extracteurs sont figés, donc aucune fuite) : changer de fold ne demande
@@ -25,13 +26,15 @@ def split_recordings(
     recs: list[Recording], val_fold: int | None
 ) -> dict[str, list[Recording]]:
     """Renvoie {'train', 'val', 'test'}. val_fold=None -> tout le dev en train (entraînement final)."""
-    unknown = {r.split for r in recs} - {"dev", "test"}
+    unknown = {r.split for r in recs} - {"dev", "test", "exclu"}
     if unknown:
         raise ValueError(f"Valeurs de split inconnues : {unknown}")
     if val_fold is not None and val_fold not in dev_folds(recs):
         raise ValueError(f"Fold {val_fold} absent (folds : {dev_folds(recs)})")
     out = {"train": [], "val": [], "test": []}
     for r in recs:
+        if r.split == "exclu":
+            continue
         if r.split == "test":
             out["test"].append(r)
         elif val_fold is not None and r.fold == val_fold:

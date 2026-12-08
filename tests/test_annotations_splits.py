@@ -2,7 +2,7 @@
 
 import pytest
 
-from solodetection.data.annotations import load_recordings, timecode_to_seconds
+from solodetection.data.annotations import Recording, load_recordings, timecode_to_seconds
 from solodetection.data.splits import dev_folds, split_recordings
 from solodetection.utils.paths import feature_file, repo_path
 
@@ -56,6 +56,16 @@ def test_split_by_fold(csv_path):
     assert len(final["train"]) == 2 and final["val"] == []
     with pytest.raises(ValueError):
         split_recordings(recs, val_fold=7)
+
+
+def test_excluded_videos_are_in_no_split():
+    def rec(name, split, fold):
+        return Recording(name, "a", "t", 2000, name, name + ".wav", "2000-2009", split, fold)
+
+    recs = [rec("a", "dev", 0), rec("b", "dev", 1), rec("c", "exclu", 1), rec("d", "test", None)]
+    for fold in (0, 1, None):
+        out = split_recordings(recs, fold)
+        assert sorted(r.video_filename for rs in out.values() for r in rs) == ["a", "b", "d"]
 
 
 def test_feature_file_name(tmp_path):

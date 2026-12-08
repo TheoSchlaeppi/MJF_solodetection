@@ -55,6 +55,17 @@ MJF/data/features/                  copie locale du cache (optionnelle, ignorée
 - stratifié par **période** (1970-89, 1990-99, 2000-09, 2010+) et équilibré en nombre et en durée de solos ;
 - pas de genre : il n'est pas dans le CSV.
 
+**Corrections des annotations (décembre 2026)**, faites à la main dans `annotations/solos_timecodes_split.csv`, dev
+seulement (76 vidéos, 176 solos). `solos_timecodes.csv` garde les annotations d'origine : **ne pas relancer
+`make_splits.ps1`**, il effacerait ces corrections et changerait les folds.
+- **6 solos ajoutés**, 1 fin corrigée (piano de « St. James Infirmary »), avec un commentaire dans le CSV. Biais à
+  garder en tête : seuls des passages où le modèle voyait un solo ont été réécoutés, par une seule personne, ce qui
+  avantage un peu le modèle.
+- **3 vidéos écartées** (`split` = `exclu`) : Gary Clark Jr. « Catfish Blues » et « Our Love » (solos annotés après la fin
+  du fichier), Michael White Quartet (début et fin des solos indécidables à l'écoute).
+
+Les scores de ce README datent d'avant ces corrections, sauf mention contraire.
+
 `configs/default.yaml → split.val_fold` choisit le fold de validation (`null` = tout le dev en train).
 
 ## Audio — `features/audio/`

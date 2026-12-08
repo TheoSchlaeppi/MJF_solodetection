@@ -48,6 +48,8 @@ def main() -> int:
         z = np.load(f)
         for i, name in enumerate(z["names"]):
             name = str(name)
+            if recs[name].split == "exclu":   # run antérieur à l'exclusion de la vidéo
+                continue
             raw = load_raw(feat_dir, name, [m for m in MODALITIES if m != "mert"], video_input)  # baseline seule
             seq = make_sequence(name, raw, [], None, recs[name], window_s)
             items.append((seq, z[f"p_solo_{i}"], z[f"p_inst_{i}"]))
