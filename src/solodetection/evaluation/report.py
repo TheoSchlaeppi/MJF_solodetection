@@ -20,8 +20,9 @@ from solodetection.inference.postprocess import DecodeParams, decode
 
 def evaluate(items: list[tuple[Sequence, np.ndarray, np.ndarray]], params: DecodeParams, families: list[str],
              window_s: float = 0.5, panns_labels: list[str] | None = None,
-             video_names: list[str] | None = None) -> dict:
-    """items : [(séquence annotée, p_solo (T,), p_inst (T, K))]."""
+             video_names: list[str] | None = None, decode_fn=None) -> dict:
+    """items : [(séquence annotée, p_solo (T,), p_inst (T, K))].
+    decode_fn(p_solo, p_inst) -> solos ; None = règles de postprocess.decode avec `params`."""
     K = len(families)
     P = np.concatenate([p for _, p, _ in items])
     Y = np.concatenate([s.y[: len(p)] for s, p, _ in items])
@@ -31,7 +32,7 @@ def evaluate(items: list[tuple[Sequence, np.ndarray, np.ndarray]], params: Decod
     true, learned, zshot = [], [], []
     for seq, ps, pi in items:
         gt = gt_segments(seq.rec)
-        pred = decode(ps, pi, window_s, params)
+        pred = decode_fn(ps, pi) if decode_fn else decode(ps, pi, window_s, params)
         st = match_segments(pred, gt)
         seg_stats.append(st)
         per_video.append({"video": seq.name, "n_gt": st["n_gt"], "n_pred": st["n_pred"], "tp": st["tp"],

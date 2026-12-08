@@ -3,7 +3,9 @@
 `train.py --folds all` produit un modèle par fold de validation croisée (chacun arrêté sur son propre
 fold de validation). On ne réentraîne pas de modèle final : on fait la moyenne des probabilités des
 5 modèles (plus stable qu'un seul modèle, et chaque modèle a vu 4/5 du dev).
-Les paramètres de décodage sont ceux choisis sur les prédictions hors-fold (`decode_params.json`).
+Décodage, avec des paramètres choisis sur les prédictions hors-fold :
+- "semi_hmm" (`semihmm_params.json`, écrit par scripts/eval_semihmm.py) : choisi d'office s'il existe ;
+- "regles" (`decode_params.json`) : seuil, lissage, durées minimales.
 """
 
 from __future__ import annotations
@@ -16,11 +18,17 @@ import numpy as np
 from solodetection.data.dataset import make_sequence
 from solodetection.features.video.processing import VideoFeatureProcessor
 from solodetection.inference.postprocess import DecodeParams, Segment, decode
+from solodetection.inference.semi_hmm import PARAMS_FILE, decode_semi_hmm, load_semi_hmm
 from solodetection.training.trainer import load_checkpoint, predict
 
 
+DECODERS = ("auto", "semi_hmm", "regles")
+
+
 class Ensemble:
-    def __init__(self, run_dir: Path, device="cpu"):
+    def __init__(self, run_dir: Path, device="cpu", decoder: str = "auto"):
+        if decoder not in DECODERS:
+            raise ValueError(f"decoder : {decoder!r} (attendu : {', '.join(DECODERS)})")
         self.run_dir = Path(run_dir)
         paths = sorted(self.run_dir.glob("fold*/model.pt"))
         if not paths:
@@ -36,8 +44,15 @@ class Ensemble:
         self.window_s: float = ck0["window_s"]
         self.video_input: str = ck0.get("video_input", "video_v2")
         self.modalities = sorted({m for model, _, _ in self.members for m in model.modalities})
-        params_path = self.run_dir / "decode_params.json"
-        if params_path.exists():
+        params_path, hmm_path = self.run_dir / "decode_params.json", self.run_dir / PARAMS_FILE
+        if decoder == "auto":
+            decoder = "semi_hmm" if hmm_path.exists() else "regles"
+        self.decoder, self.prior = decoder, None
+        if decoder == "semi_hmm":
+            if not hmm_path.exists():
+                raise FileNotFoundError(f"{hmm_path} absent (lancer scripts/eval_semihmm.py --run {self.run_dir})")
+            self.params, self.prior = load_semi_hmm(hmm_path)
+        elif params_path.exists():
             self.params = DecodeParams(**json.loads(params_path.read_text(encoding="utf-8")))
         else:  # un seul fold entraîné : ses propres paramètres
             self.params = DecodeParams(**ck0["decode_params"])
@@ -53,6 +68,8 @@ class Ensemble:
         return (np.mean([o[0][:T] for o in outs], axis=0), np.mean([o[1][:T] for o in outs], axis=0))
 
     def segments(self, p_solo: np.ndarray, p_inst: np.ndarray) -> list[Segment]:
+        if self.decoder == "semi_hmm":
+            return decode_semi_hmm(p_solo, p_inst, self.prior, self.params, self.window_s)
         return decode(p_solo, p_inst, self.window_s, self.params)
 
 

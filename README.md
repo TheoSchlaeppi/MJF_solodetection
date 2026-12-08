@@ -342,6 +342,27 @@ le F1 avec le bon instrument. `low` et `min_part_s` valent `null` par défaut (=
 `min_part_s` pour le modèle de base (F1 avec instrument 0,585, inchangé). Pour `panns_ctx`, elle garde seulement
 `min_part_s` = 15 s et un lissage plus fort (0,537 → 0,542). Le décodage n'est donc pas le goulot.
 
+**Décodage semi-HMM** (`inference/semi_hmm.py`) : utilisé d'office par `predict.py` et `evaluate.py` quand le run a un
+`semihmm_params.json` (`--decoder regles` pour revenir aux règles ci-dessus). Au lieu d'appliquer des règles l'une après
+l'autre, il cherche le meilleur découpage du morceau **entier** en « pas de solo » / « solo de guitare » / « solo de
+sax »..., en combinant p(solo), p(instrument), la durée habituelle d'un solo et les enchaînements observés dans les
+annotations. 4 réglages au lieu de 7, pas de réentraînement. `train.py` le règle à la fin quand il y a plusieurs folds ;
+pour un run existant :
+
+```powershell
+.venv\Scripts\python.exe scripts/eval_semihmm.py --run outputs/runs/bigru_mert_panns_video
+```
+
+**Résultat (CV, modèle de base)** :
+
+| | Règles | Semi-HMM |
+|---|---|---|
+| F1 avec instrument, réglages choisis sur 4 folds et évalués sur le 5e | 0,547 | **0,601** |
+| F1 avec instrument, réglages choisis et évalués sur les mêmes vidéos (protocole de `cv_report.json`, optimiste) | 0,585 | 0,628 |
+| Solos enchaînés (≤ 3 s) fusionnés, sur 35 | 13 | 7 |
+
+`cv_report.json` garde les scores des règles ; ceux du semi-HMM sont dans `semihmm_report.json`.
+
 **Modèle final = ensemble des 5 folds** (`inference/predictor.py`) : moyenne des probabilités des 5 modèles, décodage
 avec les paramètres choisis sur toutes les prédictions hors-fold. Pas de réentraînement sur tout le dev : il
 faudrait deviner le nombre d'époques sans validation, et la moyenne de 5 modèles est plus stable.

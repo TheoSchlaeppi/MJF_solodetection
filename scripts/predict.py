@@ -26,7 +26,7 @@ import torch  # noqa: E402
 
 from solodetection.data.dataset import load_raw  # noqa: E402
 from solodetection.inference.extract import extract_new_video  # noqa: E402
-from solodetection.inference.predictor import Ensemble, format_time  # noqa: E402
+from solodetection.inference.predictor import DECODERS, Ensemble, format_time  # noqa: E402
 from solodetection.utils.config import load_config  # noqa: E402
 from solodetection.utils.paths import feature_file, features_root, repo_path  # noqa: E402
 
@@ -38,10 +38,13 @@ def main() -> int:
     p.add_argument("--config", default=str(repo_path("configs/default.yaml")))
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     p.add_argument("--out", default=str(repo_path("outputs/predictions")))
+    p.add_argument("--decoder", choices=DECODERS, default="auto",
+                   help="auto = semi-HMM si le run a semihmm_params.json, sinon les règles")
     args = p.parse_args()
 
     cfg = load_config(args.config)
-    ens = Ensemble(Path(args.run), args.device)
+    ens = Ensemble(Path(args.run), args.device, args.decoder)
+    print(f"Décodage : {ens.decoder}")
     path = Path(args.video)
     name = path.name
     shared = features_root(cfg["data"]["features_dir"]) if not path.is_file() else None
@@ -72,7 +75,7 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     stem = Path(name).stem
     (out / f"{stem}.json").write_text(json.dumps(
-        {"video": name, "run": str(args.run), "decode_params": ens.params.to_dict(), "solos": rows,
+        {"video": name, "run": str(args.run), "decoder": ens.decoder, "decode_params": ens.params.to_dict(), "solos": rows,
          "families": ens.families, "segments_family_probs": [s.family_probs for s in segs]},
         ensure_ascii=False, indent=2), encoding="utf-8")
     with open(out / f"{stem}.csv", "w", encoding="utf-8-sig", newline="") as f:

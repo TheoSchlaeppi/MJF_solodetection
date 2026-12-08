@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -39,6 +40,7 @@ from solodetection.data.splits import dev_folds, split_recordings  # noqa: E402
 from solodetection.evaluation.report import evaluate, summary  # noqa: E402
 from solodetection.features.store import load_features  # noqa: E402
 from solodetection.inference.postprocess import tune_params  # noqa: E402
+from solodetection.inference.semi_hmm import PARAMS_FILE  # noqa: E402
 from solodetection.models import SoloDetector  # noqa: E402
 from solodetection.training.trainer import predict, save_checkpoint, train  # noqa: E402
 from solodetection.utils.config import load_config  # noqa: E402
@@ -87,6 +89,7 @@ def main() -> int:
     folds = parse_folds(args.folds, cfg, recs)
     dev = [r for r in recs if r.split == "dev"]   # le test n'est jamais chargé ici
     feat_dir = features_root(cfg["data"]["features_dir"])
+    (run_dir / PARAMS_FILE).unlink(missing_ok=True)   # réglages d'un entraînement précédent : plus valables
 
     print(f"Run {run_dir.name} | modalités {mods} | song_norm {song_norm} | folds {folds} | device {args.device}")
     print(f"Chargement des features de {len(dev)} vidéos de dev depuis {feat_dir} ...")
@@ -145,6 +148,8 @@ def main() -> int:
         (run_dir / "cv_report.json").write_text(to_json(report), encoding="utf-8")
         print(f"  paramètres de décodage communs {params.to_dict()}")
         print(summary(report))
+        print("\n=== Décodage semi-HMM (utilisé par predict.py et evaluate.py) ===", flush=True)
+        subprocess.run([sys.executable, str(REPO_ROOT / "scripts/eval_semihmm.py"), "--run", str(run_dir)], check=True)
     print(f"\nRésultats dans {run_dir}")
     return 0
 
