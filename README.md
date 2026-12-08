@@ -353,13 +353,19 @@ pour un run existant :
 .venv\Scripts\python.exe scripts/eval_semihmm.py --run outputs/runs/bigru_mert_panns_video
 ```
 
-**Résultat (CV, modèle de base)** :
+**Résultat (CV, modèle de base)**, pour deux entraînements du même modèle (A = `bigru_mert_panns_video`, B = le même
+réentraîné avec une autre graine) :
 
-| | Règles | Semi-HMM |
-|---|---|---|
-| F1 avec instrument, réglages choisis sur 4 folds et évalués sur le 5e | 0,547 | **0,601** |
-| F1 avec instrument, réglages choisis et évalués sur les mêmes vidéos (protocole de `cv_report.json`, optimiste) | 0,585 | 0,628 |
-| Solos enchaînés (≤ 3 s) fusionnés, sur 35 | 13 | 7 |
+| | A, règles | A, semi-HMM | B, règles | B, semi-HMM |
+|---|---|---|---|---|
+| F1 avec instrument, réglages choisis sur 4 folds et évalués sur le 5e | 0,547 | 0,601 | 0,463 | 0,491 |
+| F1 avec instrument, réglages choisis et évalués sur les mêmes vidéos (protocole de `cv_report.json`, optimiste) | 0,585 | 0,628 | 0,522 | 0,567 |
+| Solos enchaînés (≤ 3 s) fusionnés, sur 35 | 13 | 7 | 12 | 14 |
+
+Le semi-HMM a un meilleur F1 que les règles sur les deux entraînements (+0,05 et +0,03), mais il ne sépare mieux les
+solos enchaînés que sur A. Et **0,601 n'est pas une référence fiable** : entre A et B, le F1 change de 0,08 (règles) à
+0,11 (semi-HMM), plus que le gain du semi-HMM. Un écart de quelques centièmes entre deux modèles entraînés une seule
+fois ne permet donc pas de conclure, y compris pour les autres comparaisons de ce README.
 
 `cv_report.json` garde les scores des règles ; ceux du semi-HMM sont dans `semihmm_report.json`.
 
