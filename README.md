@@ -426,6 +426,26 @@ contrasté amplifie ses petites variations (bruit, public), que le modèle prend
 **Attention** : les chiffres de validation sont un peu optimistes (le seuil et l'arrêt sont choisis sur la
 validation). Le chiffre honnête est celui du test, à calculer une seule fois, quand tous les choix sont faits.
 
+**Audio absolu + centré par morceau (`mert_c`, `panns_c`, en test)** : deux modalités qui s'ajoutent à `mert` et
+`panns`, avec la moyenne de la vidéo retirée (sans diviser par l'écart-type, contrairement à `song-norm`). Le
+modèle voit le son tel quel ET ce qui change par rapport au reste du morceau.
+- Pourquoi : remplacer l'absolu par du relatif (`song-norm`) est moins bon, mais l'ajouter à côté améliore une
+  sonde linéaire hors fold (76 vidéos) sur les 4 périodes, années 70 comprises : AP des fenêtres 0,711 → 0,733
+  (MERT) et 0,654 → 0,700 (PANNs). Ne pas diviser par l'écart-type évite d'amplifier le bruit des vieux
+  enregistrements peu contrastés.
+- Coût : ~180 000 paramètres de plus (une projection par modalité, un mélange de couches pour `mert_c`).
+- À valider avec le BiGRU sur **plusieurs graines** (`--seed` tire aussi les poids initiaux), puis comparer
+  les moyennes avec `scripts/compare_runs.py` :
+
+```bash
+for s in 1 2 3; do
+  python scripts/train.py --folds all --modalities mert,panns,video --seed $s
+  python scripts/train.py --folds all --modalities mert,panns,video,mert_c,panns_c --seed $s
+done
+python scripts/compare_runs.py base="outputs/runs/bigru_mert_panns_video_seed*" \
+                               centre="outputs/runs/bigru_mert_panns_video_mert_c_panns_c_seed*"
+```
+
 ## Pistes vidéo à discuter
 
 ### Sans ré-extraction

@@ -31,7 +31,7 @@ def window_features(seq: Sequence, context_s: float = 0.0, window_s: float = 0.5
     parts = []
     for m, x in seq.feats.items():
         x = np.asarray(x, np.float32)
-        if m == "mert":
+        if m in ("mert", "mert_c"):
             x = x.mean(axis=1)                       # (T, 13, 768) -> (T, 768)
         parts.append(x.reshape(len(x), -1))
     X = np.concatenate(parts, axis=1)

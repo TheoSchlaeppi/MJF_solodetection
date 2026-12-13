@@ -8,6 +8,14 @@ Modalités :
     panns  (T, 2048)     float16  embedding Cnn14
     video  (T, 38)       float32  24 features brutes traitées par VideoFeatureProcessor (fit sur le train)
     panns_ctx (T, 21)    float32  contraste au morceau + voix, depuis les probas PANNs (features/audio/context.py)
+    mert_c (T, 13, 768)  float16  MERT CENTRÉ par morceau : moyenne de la vidéo retirée (pas d'écart-type)
+    panns_c (T, 2048)    float16  idem pour l'embedding PANNs
+
+`mert_c` / `panns_c` s'AJOUTENT à mert / panns (ex. --modalities mert,panns,video,mert_c,panns_c) : le
+modèle voit le son tel quel ET ce qui change par rapport au reste du morceau. Remplacer l'absolu par du
+relatif (song_norm) est moins bon ; l'ajouter à côté améliore une sonde linéaire hors fold sur toutes les
+périodes (AP +0,02 MERT, +0,05 PANNs). Centrer sans diviser par l'écart-type n'amplifie pas le bruit
+des vieux enregistrements peu contrastés (ce qui faisait échouer song_norm sur les années 70).
 
 Option `song_norm` : MERT et PANNs sont centrés-réduits PAR VIDÉO (moyenne et écart-type sur toute la
 vidéo, par dimension). Il ne reste que ce qui change par rapport au reste du morceau, et les différences
@@ -28,9 +36,10 @@ from solodetection.features.store import load_features
 from solodetection.features.video.processing import VideoFeatureProcessor
 from solodetection.utils.paths import feature_file
 
-MODALITIES = ("mert", "panns", "video", "panns_ctx")
+MODALITIES = ("mert", "panns", "video", "panns_ctx", "mert_c", "panns_c")
 AUDIO_DIRS = {"mert": "mert/MERT-v1-95M", "panns": "panns/Cnn14"}
 SONG_NORM_MODALITIES = ("mert", "panns")
+CENTERED = {"mert_c": "mert", "panns_c": "panns"}   # modalité centrée -> modalité brute d'origine
 
 
 def song_normalize(x: np.ndarray, eps: float = 1e-3) -> np.ndarray:
@@ -38,6 +47,12 @@ def song_normalize(x: np.ndarray, eps: float = 1e-3) -> np.ndarray:
     x32 = np.asarray(x, np.float32)
     mu, sd = x32.mean(axis=0, keepdims=True), x32.std(axis=0, keepdims=True)
     return ((x32 - mu) / (sd + eps)).astype(x.dtype)
+
+
+def song_center(x: np.ndarray) -> np.ndarray:
+    """Retire la moyenne de la vidéo (axe du temps) à chaque dimension, sans réduire ; garde le dtype."""
+    x32 = np.asarray(x, np.float32)
+    return (x32 - x32.mean(axis=0, keepdims=True)).astype(x.dtype)
 
 
 @dataclass
@@ -59,12 +74,12 @@ def load_raw(feat_dir, video_name: str, modalities, video_input: str = "video_v2
              window_s: float = 0.5) -> dict[str, np.ndarray]:
     """Features en cache d'une vidéo, non traitées. `panns_probs` et `video_raw` servent à la baseline."""
     out: dict[str, np.ndarray] = {}
-    if "mert" in modalities:
+    if "mert" in modalities or "mert_c" in modalities:
         out["mert"] = load_features(feature_file(feat_dir, AUDIO_DIRS["mert"], video_name))[0]["emb"]
-    if "panns" in modalities or "panns_ctx" in modalities:
+    if "panns" in modalities or "panns_ctx" in modalities or "panns_c" in modalities:
         arrays, meta = load_features(feature_file(feat_dir, AUDIO_DIRS["panns"], video_name))
         out["panns_probs"] = arrays["probs"]
-        if "panns" in modalities:
+        if "panns" in modalities or "panns_c" in modalities:
             out["panns"] = arrays["emb"]
         if "panns_ctx" in modalities:
             out["panns_ctx"] = audio_context(arrays["probs"], meta["labels"], window_s)
@@ -94,6 +109,8 @@ def make_sequence(name: str, raw: dict[str, np.ndarray], modalities, processor: 
             if processor is None:
                 raise ValueError("modalité video : il faut un VideoFeatureProcessor (fit sur le train)")
             feats["video"] = processor.transform(raw["video_raw"])
+        elif m in CENTERED:                        # toujours calculé depuis la modalité BRUTE
+            feats[m] = song_center(raw[CENTERED[m]])
         elif song_norm and m in SONG_NORM_MODALITIES:
             feats[m] = song_normalize(raw[m])
         else:
