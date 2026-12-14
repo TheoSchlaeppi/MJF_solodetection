@@ -283,7 +283,7 @@ modèle dira ce qui sert vraiment.
 |---|---|
 | 38 colonnes vs 22 de base | le BiGRU voit déjà les instants voisins : le contexte 4 s / 16 s lui sert-il encore ? Si non, le retirer (les 22 de base sont les premières colonnes) |
 | Remettre `zoom_rate`, `main_id_stable` | servent-ils en séquence, même avec une AUC de 0,50 seuls ? |
-| Vidéo seule / audio seul / les deux | ce que la vidéo apporte vraiment en plus de l'audio |
+| Vidéo seule / audio seul / les deux | ce que la vidéo apporte vraiment en plus de l'audio. Premier élément de réponse **sans réentraîner** : voir « Modalité coupée à l'inférence » plus bas |
 
 Précautions contre le surapprentissage (63 vidéos de train) : arrêt de l'entraînement quand la validation ne
 s'améliore plus, dropout + Modality Dropout, modèle petit.
@@ -445,6 +445,43 @@ done
 python scripts/compare_runs.py base="outputs/runs/bigru_mert_panns_video_seed*" \
                                centre="outputs/runs/bigru_mert_panns_video_mert_c_panns_c_seed*"
 ```
+
+**Modalité coupée à l'inférence (fait, décembre 2026)** : `scripts/eval_drop_modality.py`. Question de départ :
+faudrait-il **deux modèles séparés** (un pour l'audio, un pour la vidéo, probabilités combinées ensuite) au lieu d'un
+seul BiGRU ? L'argument pour : l'audio pourrait « étouffer » la vidéo dans le modèle commun, qui apprendrait alors à
+l'ignorer. Test sans réentraîner : on reprend les 5 modèles du run `bigru_mert_panns_video` et on recalcule leurs
+prédictions de validation avec une modalité mise à zéro (ce que fait déjà le Modality Dropout à l'entraînement). Le
+script retrouve d'abord les prédictions du run (écart max 4·10⁻⁴, GPU vs CPU), puis `eval_semihmm.py` découpe les solos.
+
+```powershell
+.venv\python.exe scripts/eval_drop_modality.py --run outputs/runs/bigru_mert_panns_video --drop ""      # référence
+.venv\python.exe scripts/eval_drop_modality.py --run outputs/runs/bigru_mert_panns_video --drop video
+.venv\python.exe scripts/eval_semihmm.py --run outputs/runs/bigru_mert_panns_video__sans_video
+```
+
+**Résultat** (76 vidéos de dev, annotations corrigées, semi-HMM réglé sur 4 folds et évalué sur le 5e ; 40 % des
+fenêtres sont des solos, donc AP du hasard = 0,40) :
+
+| Le modèle voit | AP fenêtres | F1 avec instrument | Solos trouvés / prédits (180 annotés) | Instrument juste (solos annotés) |
+|---|---|---|---|---|
+| tout | 0,868 | **0,635** | 111 / 154 | 88 % |
+| tout sauf la vidéo | 0,861 | **0,585** | 105 / 162 | 87 % |
+| la vidéo seule | 0,659 | 0,311 | 60 / 154 | 77 % |
+
+- **Le modèle commun se sert déjà de la vidéo** : sans elle, il perd 0,05 de F1 avec instrument, et le score baisse
+  dans les 5 folds sur 5 (0,599 → 0,523 avec le décodage par règles). La vidéo sert surtout à écarter des faux solos
+  (précision 0,72 → 0,65). Ça ne se voit presque pas sur l'AP des fenêtres (−0,007) : c'est au découpage des solos
+  que la différence apparaît.
+- **La vidéo seule a un vrai signal** (AP 0,66 contre 0,40 au hasard, instrument juste à 77 %, sans doute grâce à
+  CLIP). Pour la détection, c'est une borne basse : le modèle n'a vu la vidéo sans audio que dans ~7 % des extraits.
+- **Conclusion : deux modèles séparés, piste écartée pour l'instant.** L'argument « la vidéo est ignorée » est faux,
+  et le gain qu'un modèle vidéo à part pourrait ajouter est plafonné par l'apport total de la vidéo (~0,05), du même
+  ordre que l'écart entre deux graines. Pour faire progresser la vidéo, enrichir ses features (embedding CLIP de
+  l'image entière, voir plus bas) semble plus prometteur.
+- Limites : un seul entraînement (graine A), pas de bootstrap apparié sur le F1 des solos (le « 5 folds sur 5 » est
+  l'argument le plus solide). Les scores sont plus hauts que ceux du tableau semi-HMM plus haut car ils utilisent les
+  annotations corrigées. Sans MERT seul ou sans PANNs seul : AP des fenêtres 0,818 et 0,819, F1 des solos non calculé.
+  Ce n'est pas une ablation : un modèle entraîné sans vidéo pourrait mieux compenser son absence.
 
 ## Pistes vidéo à discuter
 
