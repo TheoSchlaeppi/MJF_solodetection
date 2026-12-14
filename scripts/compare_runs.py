@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import glob
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -44,8 +45,19 @@ def read_diagnostic(run: Path) -> dict:
         return {}
     d = json.loads(f.read_text(encoding="utf-8"))
     c, fa = d["causes"], d["false_alarms"]
-    return {"fusionnes": c.get("fusionné", 0), "mal_decoupes": c.get("mal découpé", 0),
-            "fa_touche": fa.get("touche un solo annoté", 0)}
+    return {"trouves": c.get("trouvé", 0), "pas_entendus": c.get("pas détecté : pas entendu", 0),
+            "fusionnes": c.get("fusionné", 0), "mal_decoupes": c.get("mal découpé", 0),
+            "fa_touche": fa.get("touche un solo annoté", 0), "fa_total": sum(fa.values())}
+
+
+DIAG = (("trouves", "solos trouvés (bon instr.)"), ("pas_entendus", "solos pas entendus"),
+        ("fusionnes", "solos fusionnés"), ("mal_decoupes", "solos mal découpés"),
+        ("fa_touche", "FA qui touchent un solo"), ("fa_total", "fausses alarmes (total)"))
+
+
+def seed_of(run_name: str) -> int | None:
+    m = re.search(r"seed(\d+)", run_name)
+    return int(m.group(1)) if m else None
 
 
 def fmt(v: list[float]) -> str:
@@ -85,13 +97,26 @@ def main() -> int:
         for k in ("regles", "semi_hmm", "ap", "semi_hmm_intro"):
             d = np.mean([r[k] for r in groups[b]]) - np.mean([r[k] for r in groups[a]])
             print(f"   {k:14s} {d:+.3f}")
-        diag = ("fusionnes", "mal_decoupes", "fa_touche")
-        if all(k in r for g in (a, b) for r in groups[g] for k in diag):
-            print("Erreurs de frontières (semi-HMM fold par fold, moyenne par run ; scripts/diagnose_errors.py) :")
-            for k, label in zip(diag, ("solos fusionnés", "solos mal découpés", "FA qui touchent un solo")):
-                ma, mb = (np.mean([r[k] for r in groups[g]]) for g in (a, b))
-                print(f"   {label:24s} {a} {ma:5.1f} | {b} {mb:5.1f} | écart {mb - ma:+.1f}")
-        print("Avec 3 graines par groupe, un écart plus petit que les écarts-types ne permet pas de conclure.")
+        # à graine égale : seule comparaison juste quand les groupes n'ont pas les mêmes graines (test sur 1 graine)
+        by_seed = [{seed_of(r["run"]): r for r in groups[g]} for g in (a, b)]
+        common = sorted(set(by_seed[0]) & set(by_seed[1]) - {None})
+        if common:
+            print(f"\nÀ graine égale ({b} - {a}), graines {common} :")
+            for s in common:
+                ra, rb = by_seed[0][s], by_seed[1][s]
+                line = " | ".join(f"{k} {rb[k] - ra[k]:+.3f}" for k in ("regles", "semi_hmm", "ap"))
+                print(f"   graine {s} : {line}")
+            have = [s for s in common if "trouves" in by_seed[0][s] and "trouves" in by_seed[1][s]]
+            if have:
+                print(f"Causes des erreurs à graine égale (semi-HMM fold par fold, scripts/diagnose_errors.py), "
+                      f"graines {have} :")
+                for k, label in DIAG:
+                    va = [by_seed[0][s][k] for s in have]
+                    vb = [by_seed[1][s][k] for s in have]
+                    print(f"   {label:28s} {a} {np.mean(va):5.1f} | {b} {np.mean(vb):5.1f} | "
+                          f"écart {np.mean(vb) - np.mean(va):+.1f}")
+        print("Avec 3 graines par groupe, un écart plus petit que les écarts-types ne permet pas de conclure ; "
+              "avec 1 graine, seule la comparaison à graine égale compte.")
     return 0
 
 

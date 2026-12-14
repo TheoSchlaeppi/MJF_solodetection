@@ -19,10 +19,10 @@ from .modality_dropout import modality_dropout
 from .projection import LayerMix, Projection
 from .temporal import BiGRU
 
-INPUT_DIMS = {"mert": 768, "panns": 2048, "video": 38, "panns_ctx": 21, "pos": 4}
+INPUT_DIMS = {"mert": 768, "panns": 2048, "video": 38, "panns_ctx": 21, "pos": 4, "video_rel": 12}
 # Déjà à l'échelle (z-scores, probabilités, positions dans [0, 1]) : pas de LayerNorm d'entrée. Pour pos
 # (4 valeurs), une LayerNorm effacerait l'information en ramenant chaque fenêtre à moyenne 0, variance 1.
-NO_INPUT_NORM = {"panns_ctx", "pos"}
+NO_INPUT_NORM = {"panns_ctx", "pos", "video_rel"}   # video_rel : écarts déjà comparables, 0 = rien de neuf
 
 
 class SoloDetector(nn.Module):

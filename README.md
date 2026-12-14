@@ -568,7 +568,7 @@ intro/solo), 9 isolées (p(solo) 0,52 à 0,83 : peut-être des solos non annoté
   sur 7 (basse courte prise pour le sax chez Sade, synthé pris pour une guitare chez Deep Purple, clarinette pour
   des cuivres...) : couper au changement d'instrument prédit ne récupérerait presque rien.
 
-### Piste « frontières » (branche `bigru-frontieres`, à entraîner)
+### Piste « frontières » (branche `bigru-frontieres`) : négative, abandonnée
 
 **Constat.** Sur les 104 paires de solos consécutifs du dev, 22 sont collées (aucun trou), et **11 ont un trou de
 moins de 2 s, entièrement ignoré à l'entraînement** (marge de ±1 s autour de chaque borne, pour des timecodes
@@ -594,10 +594,49 @@ changement de soliste les sépare.
 ./scripts/train_frontieres.sh                        # macOS / Linux ; ./scripts/train_frontieres.sh 2 4 6 si la base est faite
 ```
 Résultat : `outputs/logs/frontieres_compare.log`. À juger d'abord sur les **solos fusionnés, mal découpés et
-fausses alarmes qui touchent un solo** (lignes « Erreurs de frontières »), puis sur le F1 moyen.
+fausses alarmes qui touchent un solo** (lignes « Causes des erreurs à graine égale »), puis sur le F1 moyen.
+
+**Résultat (Mac, graine 1, comparé à la base de même graine) : négatif.** F1 inst règles 0,589 → 0,568, semi-HMM
+0,581 → 0,578, AP 0,847 → 0,827 ; solos fusionnés 36 → **41** (le but était de les réduire), mal découpés 14 → 11,
+trouvés 102 → 102. Graines 2 et 3 non lancées.
 
 **Attention** : les chiffres de validation sont un peu optimistes (le seuil et l'arrêt sont choisis sur la
 validation). Le chiffre honnête est celui du test, à calculer une seule fois, quand tous les choix sont faits.
+
+### Piste « vidéo relative » (branche `bigru-video-rel`, à entraîner)
+
+**Constat** (`scripts/diagnose_video.py`, features vidéo brutes des 76 vidéos de dev, sans entraînement, résultat
+dans `outputs/logs/diagnostic_video.log`). Au MJF, la réalisation montre le soliste :
+- pendant un solo, la famille d'instrument la plus probable de la personne principale (CLIP) est celle du soliste
+  dans **83 %** des solos (169 solos ; « autre » n'existe pas à l'image) ;
+- la famille du soliste est plus visible **pendant** le solo qu'en dehors dans **88 %** des solos (p moyen 0,46
+  contre 0,23), et nettement plus (+0,1) que dans les **30 s juste avant** dans **71 %** : l'image change quand le
+  solo commence ;
+- surtout, c'est vrai pour **14 des 18 solos que le modèle n'entend pas du tout** (78 %, contre 72 % pour les solos
+  trouvés) : Dr Feelgood (p 0,2-0,4 avant, 0,5-0,9 pendant), Polo Hofer, Don Burrows, Angélique Kidjo, Norah Jones.
+  L'information est dans la vidéo, mais le modèle ne s'en sert pas ;
+- en revanche les **changements de plan ne disent rien des frontières** (≈ 11 cuts par minute ; cut à ±2 s d'un début
+  de solo : 52 %, par hasard 58 %), et le cadrage change peu (taille de la personne principale 0,43 pendant les
+  solos, 0,38 en dehors). Pour les solos fusionnés, le signal est plus faible (55 %).
+
+**Hypothèse.** Le modèle reçoit l'instrument vu à l'image en valeur **absolue** ; or « guitare 0,5 » ne dit rien
+quand le guitariste est le leader, à l'écran tout le temps. Le signal utile est **relatif**.
+
+**Changement** : nouvelle modalité `video_rel` (12 valeurs par fenêtre, `features/video/relative.py`), pour chacune
+des 6 familles vues à l'image : écart à la **moyenne de la vidéo** et **hausse par rapport aux 30 s d'avant**
+(instrument lissé sur ±2 s). Calculée sur la vidéo entière depuis les 24 features vidéo déjà extraites : rien à
+réextraire, aucune statistique du train, marche aussi pour une nouvelle vidéo. Le reste est identique à la base
+(`--modalities mert,panns,video,video_rel`).
+
+```powershell
+.\scripts\train_video_rel.ps1 -Only 1,2      # test : graine 1 (base sautée si déjà faite sur cette machine)
+.\scripts\train_video_rel.ps1                # les 6 runs : base et video_rel, graines 1-3
+```
+```bash
+./scripts/train_video_rel.sh 1 2             # macOS / Linux, mêmes runs
+```
+Résultat : `outputs/logs/video_rel_compare.log`. À juger **à graine égale** (même machine), d'abord sur les solos
+**pas entendus** (le but) et **trouvés**, puis sur le F1. Si la graine 1 est encourageante, lancer les graines 2 et 3.
 
 ## Pistes vidéo à discuter
 

@@ -41,7 +41,8 @@ def extract_new_video(video_path: Path, cache_dir: Path, cfg: dict, device: str 
         save_features(feature_file(cache_dir, AUDIO_DIRS["panns"], name), ex.extract_file(video_path),
                       {**ex.metadata(), "source": name})
 
-    if "video" in modalities and not feature_file(cache_dir, video_input, name).exists():
+    needs_video = "video" in modalities or "video_rel" in modalities   # video_rel = calculée depuis les 24 features
+    if needs_video and not feature_file(cache_dir, video_input, name).exists():
         os.environ.setdefault("YOLO_AUTOINSTALL", "False")
         os.environ.setdefault("YOLO_CONFIG_DIR", str(repo_path("outputs/ultralytics")))
         from solodetection.features.video.instruments import MusicianClassifier

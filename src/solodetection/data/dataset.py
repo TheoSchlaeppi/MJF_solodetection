@@ -10,6 +10,8 @@ Modalités :
     panns_ctx (T, 21)    float32  contraste au morceau + voix, depuis les probas PANNs (features/audio/context.py)
     pos    (T, 4)        float32  position dans la vidéo (position_features) : calculée sur la vidéo ENTIÈRE,
                                   donc juste aussi dans les extraits de 2 min de l'entraînement
+    video_rel (T, 12)    float32  instrument vu à l'image en RELATIF (features/video/relative.py) : par famille,
+                                  écart à la moyenne de la vidéo et hausse par rapport aux 30 s d'avant
 
 Option `song_norm` : MERT et PANNs sont centrés-réduits PAR VIDÉO (moyenne et écart-type sur toute la
 vidéo, par dimension). Il ne reste que ce qui change par rapport au reste du morceau, et les différences
@@ -28,9 +30,10 @@ from solodetection.data.labels import boundary_weights, window_instruments, wind
 from solodetection.features.audio.context import audio_context
 from solodetection.features.store import load_features
 from solodetection.features.video.processing import VideoFeatureProcessor
+from solodetection.features.video.relative import video_relative
 from solodetection.utils.paths import feature_file
 
-MODALITIES = ("mert", "panns", "video", "panns_ctx", "pos")
+MODALITIES = ("mert", "panns", "video", "panns_ctx", "pos", "video_rel")
 AUDIO_DIRS = {"mert": "mert/MERT-v1-95M", "panns": "panns/Cnn14"}
 SONG_NORM_MODALITIES = ("mert", "panns")
 POS_SCALES_S = (30.0, 120.0)   # horizons de la modalité pos : les introductions, puis le début du morceau
@@ -87,8 +90,12 @@ def load_raw(feat_dir, video_name: str, modalities, video_input: str = "video_v2
             out["panns"] = arrays["emb"]
         if "panns_ctx" in modalities:
             out["panns_ctx"] = audio_context(arrays["probs"], meta["labels"], window_s)
-    if "video" in modalities:
-        out["video_raw"] = load_features(feature_file(feat_dir, video_input, video_name))[0]["X"]
+    if "video" in modalities or "video_rel" in modalities:
+        arrays, meta = load_features(feature_file(feat_dir, video_input, video_name))
+        if "video" in modalities:
+            out["video_raw"] = arrays["X"]
+        if "video_rel" in modalities:
+            out["video_rel"] = video_relative(arrays["X"], list(meta["feature_names"]), window_s)
     return out
 
 
