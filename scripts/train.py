@@ -65,16 +65,29 @@ def main() -> int:
     p.add_argument("--folds", default=None, help="'all', une liste '0,2', ou rien = split.val_fold du config")
     p.add_argument("--modalities", default=None, help="ex. mert,panns,video (défaut : model.modalities du config)")
     p.add_argument("--name", default=None, help="nom du run (défaut : bigru_<modalités>)")
-    p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    p.add_argument("--device", default="cuda" if torch.cuda.is_available()
+                   else "mps" if torch.backends.mps.is_available() else "cpu", help="défaut : cuda, sinon mps (Mac), sinon cpu")
     p.add_argument("--song-norm", action="store_true",
                    help="MERT et PANNs centrés-réduits par vidéo (défaut : data.song_norm du config)")
     p.add_argument("--max-epochs", type=int, default=None, help="remplace train.max_epochs (ex. 2 pour tester)")
+    p.add_argument("--seed", type=int, default=None,
+                   help="graine : tirage des extraits, dropout ET poids initiaux du modèle (défaut : train.seed du "
+                        "config, poids initiaux inchangés). Plusieurs graines = mesurer la variance d'un entraînement")
+    p.add_argument("--start-crop-p", type=float, default=None,
+                   help="part des extraits d'entraînement qui commencent au début de la vidéo (défaut : "
+                        "train.start_crop_p du config, 0). Avec la modalité pos : apprendre que les intros ne sont "
+                        "pas des solos")
     args = p.parse_args()
 
     cfg = load_config(args.config)
     mcfg, tcfg = cfg["model"], dict(cfg.get("train", {}))
     if args.max_epochs:
         tcfg["max_epochs"] = args.max_epochs
+    if args.seed is not None:
+        tcfg["seed"] = args.seed
+    if args.start_crop_p is not None:
+        tcfg["start_crop_p"] = args.start_crop_p
+    start_p = float(tcfg.get("start_crop_p", 0.0))
     mods = args.modalities.split(",") if args.modalities else list(mcfg.get("modalities", MODALITIES))
     unknown = set(mods) - set(MODALITIES)
     if unknown:
@@ -83,7 +96,9 @@ def main() -> int:
     video_input = cfg["data"].get("video_features", "video_v2")
     margin = float(tcfg.get("ignore_margin_s", 1.0))
     song_norm = args.song_norm or bool(cfg["data"].get("song_norm", False))
-    run_dir = repo_path("outputs/runs") / (args.name or "bigru_" + "_".join(mods) + ("_songnorm" if song_norm else ""))
+    run_dir = repo_path("outputs/runs") / (args.name or "bigru_" + "_".join(mods) + ("_songnorm" if song_norm else "")
+                                           + (f"_start{round(100 * start_p)}" if start_p > 0 else "")
+                                           + (f"_seed{args.seed}" if args.seed is not None else ""))
 
     recs = load_recordings(repo_path("annotations/solos_timecodes_split.csv"))
     folds = parse_folds(args.folds, cfg, recs)
@@ -91,7 +106,8 @@ def main() -> int:
     feat_dir = features_root(cfg["data"]["features_dir"])
     (run_dir / PARAMS_FILE).unlink(missing_ok=True)   # réglages d'un entraînement précédent : plus valables
 
-    print(f"Run {run_dir.name} | modalités {mods} | song_norm {song_norm} | folds {folds} | device {args.device}")
+    print(f"Run {run_dir.name} | modalités {mods} | song_norm {song_norm} | extraits au début {start_p:.0%} | "
+          f"folds {folds} | device {args.device}")
     print(f"Chargement des features de {len(dev)} vidéos de dev depuis {feat_dir} ...")
     t0 = time.time()
     # Toutes les modalités sont chargées, même celles que le modèle n'utilise pas : la baseline
@@ -109,6 +125,9 @@ def main() -> int:
         seqs = {s: [make_sequence(r.video_filename, raw[r.video_filename], mods, proc, r, window_s, margin, song_norm)
                     for r in splits[s]] for s in ("train", "val")}
         print(f"  train {len(seqs['train'])} vidéos, val {len(seqs['val'])} vidéos")
+
+        if args.seed is not None:   # poids initiaux tirés avec la graine (sinon : comme avant, inchangés)
+            torch.manual_seed(args.seed * 100 + fold)
 
         model = SoloDetector(mods, len(FAMILIES), proj_dim=mcfg.get("proj_dim", 64), hidden=mcfg.get("hidden", 64),
                              layers=mcfg.get("layers", 2), dropout=mcfg.get("dropout", 0.3),
@@ -144,6 +163,7 @@ def main() -> int:
         report["folds"] = folds
         report["modalities"] = mods
         report["song_norm"] = song_norm
+        report["start_crop_p"] = start_p
         (run_dir / "decode_params.json").write_text(to_json(params.to_dict()), encoding="utf-8")
         (run_dir / "cv_report.json").write_text(to_json(report), encoding="utf-8")
         print(f"  paramètres de décodage communs {params.to_dict()}")

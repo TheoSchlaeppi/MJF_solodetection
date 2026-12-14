@@ -324,3 +324,23 @@ def test_song_norm_centers_audio_per_video_only():
     assert np.array_equal(s.feats["panns_ctx"], raw["panns_ctx"])               # déjà relatif : inchangé
     s0 = make_sequence("v", raw, ["panns"], None)
     assert np.array_equal(s0.feats["panns"], raw["panns"])                       # défaut : inchangé
+
+
+def test_start_crops():
+    from solodetection.data.dataset import make_sequence, sample_batch
+
+    rng = np.random.default_rng(0)
+    s = make_sequence("v", {"panns": rng.standard_normal((400, 6)).astype(np.float32)}, ["panns", "pos"], None,
+                      rec([(5.0, 10.0, "piano")]))
+    starts = lambda b: b["feats"]["pos"][:, 0, 0]                    # 1re fenêtre de chaque extrait
+    first = np.float32(0.25 / 30)
+    b0 = sample_batch([s], 200, crop=20, rng=np.random.default_rng(1))
+    assert (starts(b0) == first).mean() < 0.05                      # tirage uniforme : presque jamais au début
+    b1 = sample_batch([s], 200, crop=20, rng=np.random.default_rng(1), start_p=0.5)
+    assert 0.35 < (starts(b1) == first).mean() < 0.65
+    assert (sample_batch([s], 8, crop=20, rng=np.random.default_rng(1), start_p=1.0)["feats"]["pos"][:, 0, 0]
+            == first).all()
+    # start_p = 0 : exactement les mêmes extraits qu'avant l'option
+    old = sample_batch([s], 8, crop=20, rng=np.random.default_rng(5))
+    new = sample_batch([s], 8, crop=20, rng=np.random.default_rng(5), start_p=0.0)
+    assert np.array_equal(old["feats"]["pos"], new["feats"]["pos"])

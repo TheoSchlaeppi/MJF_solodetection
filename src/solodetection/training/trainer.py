@@ -32,7 +32,7 @@ from solodetection.models import SoloDetector
 DEFAULT_TRAIN = {
     "crop_s": 120.0, "batch_size": 16, "steps_per_epoch": 50, "max_epochs": 150, "patience": 20,
     "lr": 1e-3, "weight_decay": 1e-2, "inst_loss_weight": 0.5, "grad_clip": 1.0, "seed": 42,
-    "select_on": "loss",
+    "select_on": "loss", "start_crop_p": 0.0,
 }
 SELECT_ON = ("ap", "ap_inst", "loss")
 
@@ -131,7 +131,7 @@ def train(model: SoloDetector, train_seqs: list[Sequence], val_seqs: list[Sequen
         model.train()
         tr = []
         for _ in range(int(c["steps_per_epoch"])):
-            b = to_torch(sample_batch(train_seqs, int(c["batch_size"]), crop, rng), device)
+            b = to_torch(sample_batch(train_seqs, int(c["batch_size"]), crop, rng, float(c["start_crop_p"])), device)
             loss, _ = compute_loss(*model(b["feats"], b["lengths"]), b, cw, c["inst_loss_weight"])
             opt.zero_grad(set_to_none=True)
             loss.backward()

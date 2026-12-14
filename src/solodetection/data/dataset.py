@@ -138,8 +138,14 @@ def gt_segments(rec: Recording) -> list[tuple[float, float, int]]:
     return sorted((s.start_s, s.end_s, family_index(s.instrument)) for s in rec.solos)
 
 
-def sample_batch(seqs: list[Sequence], batch_size: int, crop: int, rng: np.random.Generator) -> dict:
+def sample_batch(seqs: list[Sequence], batch_size: int, crop: int, rng: np.random.Generator,
+                 start_p: float = 0.0) -> dict:
     """Extraits aléatoires de `crop` fenêtres (vidéo tirée au prorata de sa durée), complétés par du padding.
+
+    start_p : proportion des extraits qui commencent au début de la vidéo. Tirés uniformément, les extraits
+    couvrent rarement les premières secondes (une fenêtre à t = 5 s n'est vue que si l'extrait commence entre
+    0 et 5 s) : le modèle voit alors trop peu d'intros pour apprendre que ce ne sont pas des solos.
+    0 = comme avant (mêmes tirages aléatoires).
 
     Renvoie des tableaux numpy : feats[m] (B, L, ...), y, mask, inst (B, L), lengths (B,).
     """
@@ -149,7 +155,7 @@ def sample_batch(seqs: list[Sequence], batch_size: int, crop: int, rng: np.rando
     for i in idx:
         s = seqs[i]
         L = min(crop, len(s))
-        a = int(rng.integers(0, len(s) - L + 1))
+        a = 0 if start_p > 0 and rng.random() < start_p else int(rng.integers(0, len(s) - L + 1))
         parts.append((s, a, L))
     return _pad([(s, a, a + L) for s, a, L in parts])
 

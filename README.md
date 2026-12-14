@@ -423,6 +423,51 @@ contrasté amplifie ses petites variations (bruit, public), que le modèle prend
 .venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns,video --song-norm
 ```
 
+**Intros prises pour des solos** (branche `bigru-introduction`, `scripts/intro_report.py`). Run de référence
+`bigru_mert_panns_video`, semi-HMM fold par fold, annotations corrigées (76 vidéos, 180 solos) : 111 trouvés,
+43 faux positifs, 69 ratés, F1 avec instrument 0,635. « Début » = les 15 premières secondes de la vidéo.
+- **10 des 43 faux positifs sont des intros** : aucun solo annoté à cet endroit, 8 sur 10 durent de 18 à 35 s
+  (Sade *Smooth Operator*, Muddy Waters, Marcus Miller *Panther*...). Sur 58 vidéos qui ne commencent pas par un
+  solo, le modèle en prend une intro pour un solo dans 10. À réécouter : quelques-unes sont peut-être des solos non annotés.
+- 7 autres faux positifs commencent au début mais touchent un vrai solo (intro collée au solo, solos fusionnés).
+- Les **18 solos annotés au début** sont bien vus : 14 trouvés, 3 mal découpés, 1 seul pas vu (T-Bone Walker).
+
+Cause probable : le BiGRU apprend sur des extraits de 2 min tirés au hasard, dont la mémoire part de zéro comme au
+vrai début d'une vidéo ; et un extrait tiré uniformément couvre rarement les premières secondes. Il ne peut donc
+pas apprendre qu'un début de morceau est souvent une intro.
+
+Essayé, **non retenu** : un semi-HMM qui connaît le début de vidéo (probabilité de commencer par un solo, 24 %, et
+durée propre à ces solos, ~100 s contre 52 s). Résultat : 43 → 42 faux positifs, les 10 intros restent. Le réseau
+donne p(solo) ≈ 0,87 sur ces intros : ~30 points de score pour « solo » contre ~2 pour le début de vidéo. Le décodage
+ne corrige pas un réseau aussi sûr de lui sans règle forcée (retirer les solos de moins de ~40 s au début : 43 → 37).
+
+**Piste modèle, à entraîner** :
+- modalité **`pos`** (commit de `bigru-boundary`, jamais évaluée) : 4 valeurs par fenêtre, distance au début et à la
+  fin de la vidéo sur 30 s et 120 s, calculées sur la vidéo entière (justes aussi dans un extrait) ;
+- **extraits qui commencent au début** (`train.start_crop_p`, `--start-crop-p`) : 25 % des extraits d'entraînement
+  partent de 0:00, pour que le modèle voie des intros. 0 = tirages identiques à avant.
+
+```bash
+./scripts/train_intro.sh               # macOS / Linux : 4 runs à la suite, puis intro_report.py sur tous
+./scripts/train_intro.sh 1             # seulement pos + 25 % d'extraits au début
+```
+```powershell
+.\scripts\train_intro.ps1              # Windows, mêmes runs (CPU : ~1 h 30-2 h par run)
+.\scripts\train_intro.ps1 -Only 1
+```
+`train.py` prend par défaut `cuda`, sinon `mps` (GPU des Mac Apple Silicon), sinon le CPU. Pour comparer aussi à la
+référence, copier son dossier `outputs/runs/bigru_mert_panns_video` (non versionné) : le lanceur l'ajoute alors au
+tableau. Sinon, ses chiffres sont ceux ci-dessus.
+
+| Run | Pour |
+|---|---|
+| 1. `bigru_mert_panns_video_pos_start25` | la piste complète |
+| 2. `bigru_mert_panns_video_pos` | la position seule, sans changer les extraits |
+| 3. `..._pos_start25_seed1` et 4. `bigru_mert_panns_video_seed1` | la même comparaison avec une autre graine : le F1 varie de ~0,08 d'un entraînement à l'autre |
+
+À juger d'abord sur le nombre d'**intros prises** (10 pour la référence) et les **solos du début trouvés** (14 sur 18),
+puis sur le F1. La modalité `pos` est en opt-in : `model.modalities` du config ne change pas.
+
 **Attention** : les chiffres de validation sont un peu optimistes (le seuil et l'arrêt sont choisis sur la
 validation). Le chiffre honnête est celui du test, à calculer une seule fois, quand tous les choix sont faits.
 

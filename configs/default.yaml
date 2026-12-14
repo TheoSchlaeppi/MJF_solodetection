@@ -32,6 +32,7 @@ model:
 
 train:
   crop_s: 120          # extraits aléatoires de 2 min (un solo dure ~1 min) ; validation sur la vidéo entière
+  start_crop_p: 0.0    # part des extraits qui commencent au début de la vidéo, pour voir des intros (--start-crop-p)
   batch_size: 16
   steps_per_epoch: 50
   max_epochs: 150
