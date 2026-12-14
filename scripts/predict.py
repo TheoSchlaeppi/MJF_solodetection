@@ -25,6 +25,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 import torch  # noqa: E402
 
 from solodetection.data.dataset import load_raw  # noqa: E402
+from solodetection.evaluation.metrics import is_intro_solo  # noqa: E402
 from solodetection.inference.extract import extract_new_video  # noqa: E402
 from solodetection.inference.predictor import DECODERS, Ensemble, format_time  # noqa: E402
 from solodetection.utils.config import load_config  # noqa: E402
@@ -64,12 +65,15 @@ def main() -> int:
 
     rows = [{"debut": format_time(s.start_s), "fin": format_time(s.end_s), "debut_s": round(s.start_s, 1),
              "fin_s": round(s.end_s, 1), "instrument": ens.families[s.family],
-             "proba_instrument": round(s.family_probs[s.family], 3), "confiance_solo": round(s.confidence, 3)}
+             "proba_instrument": round(s.family_probs[s.family], 3), "confiance_solo": round(s.confidence, 3),
+             # au tout début de la vidéo : intro ou solo, on ne peut pas trancher (README, règle intro/solo)
+             "type": "intro_solo" if is_intro_solo(s.start_s) else "solo"}
             for s in segs]
     print(f"\n{name} : {len(rows)} solo(s) détecté(s) ({len(p_solo) * ens.window_s / 60:.1f} min)")
     for i, r in enumerate(rows, 1):
         print(f"  {i:2d}. {r['debut']:>8} -> {r['fin']:>8}  {r['instrument']:10s} "
-              f"(p instrument {r['proba_instrument']:.2f}, confiance solo {r['confiance_solo']:.2f})")
+              f"(p instrument {r['proba_instrument']:.2f}, confiance solo {r['confiance_solo']:.2f})"
+              + ("  [intro/solo : début de vidéo]" if r["type"] == "intro_solo" else ""))
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

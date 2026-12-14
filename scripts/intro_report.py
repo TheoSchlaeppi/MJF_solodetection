@@ -81,10 +81,11 @@ def report_run(run: Path, start_s: float, workers: int | None) -> dict:
     counts = np.array([[[s[k] for k in ("tp", "tp_inst", "n_pred", "n_gt")] for s in row] for row in stats])
     chosen = {int(f): select(counts, folds != f) for f in np.unique(folds)}
     preds = [run_decoder(it, params[chosen[it["fold"]]]) for it in items]
-    seg = aggregate_segments([match_segments(p, it["gt"]) for it, p in zip(items, preds)])
+    seg = aggregate_segments([match_segments(p, it["gt"], intro_s=start_s) for it, p in zip(items, preds)])
     return {"run": run.name, "videos": len(items), "start_s": start_s,
             "trouves": seg["tp"], "faux_positifs": seg["n_pred"] - seg["tp"], "rates": seg["n_gt"] - seg["tp"],
-            "f1": seg["f1"], "f1_inst": seg["f1_inst"], **intro_counts(items, preds, start_s)}
+            "f1": seg["f1"], "f1_inst": seg["f1_inst"], "f1_inst_intro": seg["f1_inst_intro"],
+            **intro_counts(items, preds, start_s)}
 
 
 def main() -> int:
@@ -102,6 +103,7 @@ def main() -> int:
         rows.append(r)
 
     cols = [("trouves", "trouvés"), ("faux_positifs", "FP"), ("rates", "ratés"), ("f1_inst", "F1 inst"),
+            ("f1_inst_intro", "F1 inst + intro/solo"),
             ("pred_intros", "intros prises"), ("pred_mal_decoupes", "FP début mal déc."),
             ("gt_trouves", "solos début trouvés"), ("gt_mal_decoupes", "mal déc."), ("gt_pas_vus", "pas vus")]
     w = max(len(r["run"]) for r in rows)

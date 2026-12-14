@@ -40,7 +40,7 @@ SELECT_ON = ("ap", "ap_inst", "loss")
 def to_torch(batch: dict, device) -> dict:
     out = {"feats": {m: torch.from_numpy(a).to(device) for m, a in batch["feats"].items()},
            "lengths": torch.from_numpy(batch["lengths"])}
-    for k in ("y", "mask", "inst"):
+    for k in ("y", "mask", "inst", "weight"):
         if k in batch:
             out[k] = torch.from_numpy(batch[k]).to(device)
     return out
@@ -62,7 +62,13 @@ def class_weights(seqs: list[Sequence], n_classes: int) -> np.ndarray:
 
 def compute_loss(solo_logit, inst_logit, b: dict, cw: torch.Tensor, inst_w: float) -> tuple[torch.Tensor, dict]:
     m = b["mask"]
-    bce = F.binary_cross_entropy_with_logits(solo_logit[m], b["y"][m]) if m.any() else solo_logit.sum() * 0
+    if not m.any():
+        bce = solo_logit.sum() * 0
+    elif "weight" in b:   # piste frontières : moyenne pondérée (seulement les extraits d'entraînement en ont)
+        w = b["weight"][m]
+        bce = (F.binary_cross_entropy_with_logits(solo_logit[m], b["y"][m], reduction="none") * w).sum() / w.sum()
+    else:
+        bce = F.binary_cross_entropy_with_logits(solo_logit[m], b["y"][m])
     sel = m & (b["inst"] >= 0)
     ce = (F.cross_entropy(inst_logit[sel], b["inst"][sel], weight=cw) if sel.any() else inst_logit.sum() * 0)
     return bce + inst_w * ce, {"bce": float(bce.detach()), "ce": float(ce.detach())}

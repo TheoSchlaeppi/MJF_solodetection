@@ -143,6 +143,8 @@ def main() -> int:
             s = r[key]
             print(f"  {label:29s} F1 inst {s['f1_inst']:.3f} | F1 {s['f1']:.3f} | précision {s['precision']:.3f} | "
                   f"rappel {s['recall']:.3f} | {s['tp']} trouvés / {s['n_pred']} prédits / {s['n_gt']} annotés")
+            print(f"  {'  + règle intro/solo':29s} F1 inst {s['f1_inst_intro']:.3f} | F1 {s['f1_intro']:.3f} | "
+                  f"précision {s['precision_intro']:.3f} | {s['n_intro']} intro/solo au début non comptés")
         print("  F1 inst par fold :", {f: round(v, 3) for f, v in r["nested_f1_inst_per_fold"].items()})
         print(f"  solos fusionnés : {r['nested_fused_chained_3s']} (enchaînés <= 3 s), {r['nested_fused_all']} (tous)")
         print(f"  réglages : {r['params']}")

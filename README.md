@@ -479,6 +479,123 @@ pour qu'ils soient sautés.
 sur le F1 moyen : un écart plus petit que les écarts-types ne permet pas de conclure. La modalité `pos` est en
 opt-in : `model.modalities` du config ne change pas.
 
+### Deux scores : strict et avec la règle intro/solo
+
+**Constat.** On a réécouté les fausses alarmes du début des vidéos : ce sont des **intros qu'on peut confondre avec
+un solo** (un instrument seul au premier plan avant le thème), ou des **solos non annotés**. Ce sont des
+ambiguïtés d'annotation plus que des erreurs du modèle, et ni le modèle (`pos`, extraits au début) ni le décodage
+(semi-HMM qui connaît le début) n'arrivent à les distinguer.
+
+**Règle intro/solo** (`INTRO_START_S = 15` dans `evaluation/metrics.py`). Un solo prédit est une **« intro/solo »** si :
+1. il **commence dans les 15 premières secondes** de la vidéo ;
+2. il n'est **apparié à aucun** solo annoté (IoU < 0,5 avec tous) ;
+3. il ne **chevauche aucun** solo annoté.
+
+Dans le score **« avec intros »**, une intro/solo n'est **pas une fausse alarme** (elle est retirée des solos
+prédits). Rien d'autre ne change.
+
+**Limites, choisies pour que le score reste honnête :**
+- **Le score strict reste le score principal.** Il ne change pas, et c'est **lui qui sert à régler le décodage**
+  (`tune_params`, choix du semi-HMM fold par fold). Le score « avec intros » est une **deuxième lecture des mêmes
+  prédictions**, jamais un objectif : sinon le décodage apprendrait que prédire un solo au début est gratuit.
+- **C'est un changement de règle de comptage, pas une amélioration du modèle.** Les deux scores sont toujours
+  donnés ensemble, avec le **nombre de prédictions non comptées**.
+- **À sens unique** : un vrai solo du début **raté** compte toujours comme raté. Seules les prédictions en trop sont
+  excusées.
+- **Une prédiction qui touche un solo annoté reste une erreur** (solo mal découpé, intro fusionnée avec le solo).
+- **15 s n'a pas été réglé sur les erreurs** : c'est le « début » déjà utilisé par `intro_report.py` avant ce choix.
+  **Pas de limite de durée** (ce serait un seuil arbitraire de plus) : une prédiction qui commence à 7 s et dure 2 min
+  est excusée ; c'est visible dans le nombre de prédictions non comptées.
+- **Elle cache aussi les vraies fausses alarmes du début.** Sur le dev, on les a écoutées ; sur le test, on ne pourra
+  pas le vérifier sans regarder les prédictions. La règle étant automatique, elle s'applique au test sans choix à la
+  main.
+- **Les solos oubliés trouvés à l'écoute** doivent être **ajoutés au CSV comme vrais solos** (correction
+  d'annotation, utile aussi à l'apprentissage) : la règle sert aux intros ambiguës, pas à corriger les annotations.
+
+**Où on la voit :** `train.py` / `evaluate.py` (ligne « Avec la règle intro/solo »), `eval_semihmm.py`
+(« + règle intro/solo », écrit `f1_inst_intro`, `f1_intro`, `precision_intro`, `n_intro` dans
+`semihmm_report.json`), `compare_runs.py` (colonne « semi-HMM + intro/solo », moyenne ± écart-type),
+`intro_report.py` (colonne « F1 inst + intro/solo »). **Pas besoin de réentraîner** : relancer
+`scripts/eval_semihmm.py --run <run>` (quelques minutes) ajoute les deux scores à un run existant.
+
+**En sortie** (`predict.py`, JSON et CSV) : chaque solo prédit a une colonne **`type`** : `intro_solo` s'il commence
+dans les 15 premières secondes (on ne peut pas trancher : intro ou solo), sinon `solo`. **Il est gardé** avec ses
+timecodes et son instrument, pour pouvoir l'intégrer quand même aux archives ; le tableau affiché le signale.
+
+**Résultat sur le meilleur modèle actuel** (`bigru_mert_panns_video`, mert + panns + vidéo, annotations corrigées,
+76 vidéos, 180 solos ; mêmes prédictions et mêmes réglages pour les deux scores) :
+
+| Fold par fold (chiffre honnête) | F1 inst strict | F1 inst + intro/solo | Écart | Précision strict → intro/solo | Non comptés |
+|---|---|---|---|---|---|
+| **semi-HMM** | **0,635** | **0,654** | +0,019 | 0,721 → 0,771 | 10 / 154 prédits |
+| règles | 0,599 | 0,617 | +0,018 | 0,652 → 0,695 | 10 / 164 prédits |
+
+Le rappel ne change pas (0,617 avec le semi-HMM : 111 solos trouvés sur 180). Les 10 intro/solo non comptées sont
+celles listées par `intro_report.py` (Sade, Van Morrison ×2, Lonnie Liston Smith ×2, Muddy Waters, Marcus Miller,
+Jacob Collier, Gary Moore, Dédé Ceccarelli), dont une qui dure 78 s (Lonnie Liston Smith, 15 → 93 s).
+Un seul entraînement : pour la moyenne sur 3 graines, relancer `eval_semihmm.py` sur les runs `..._seed{1,2,3}`
+puis `compare_runs.py`.
+
+### Diagnostic des erreurs (`scripts/diagnose_errors.py`)
+
+Donne **une cause à chaque solo annoté** et un type à chaque fausse alarme, pour un run (semi-HMM, réglages choisis
+fold par fold ; lancer `eval_semihmm.py` avant). Écrit `<run>/diagnostic.json`, lu par `compare_runs.py`.
+
+```powershell
+.venv\Scripts\python.exe scripts/diagnose_errors.py --run outputs/runs/bigru_mert_panns_video
+```
+
+Meilleur modèle actuel (`bigru_mert_panns_video`, 180 solos, F1 inst 0,635) :
+
+| Cause | Solos |
+|---|---|
+| trouvé, bon instrument | 106 (59 %) |
+| mauvais instrument | 5 |
+| **fusionné** avec un solo voisin (une prédiction couvre >= 50 % des deux) | **29** |
+| **mal découpé** (touché, IoU < 0,5) | **14** |
+| pas détecté, mais le réseau l'entend (p(solo) >= 0,5 sur >= 50 % des fenêtres) : supprimé par le décodage | 2 (+1 à moitié) |
+| pas détecté, le réseau ne l'entend pas | 23 (Dr Feelgood ×4, Elton John ×3, Mira, Polo Hofer, Mahavishnu, Don Burrows ×2...) |
+
+Fausses alarmes (43) : 24 **touchent un solo annoté** (débordement, fusion), 10 au début de la vidéo (règle
+intro/solo), 9 isolées (p(solo) 0,52 à 0,83 : peut-être des solos non annotés, à écouter).
+
+- **Les frontières sont le premier problème** : 43 solos ratés (fusionnés ou mal découpés) et 24 fausses alarmes.
+- **Solos courts** (< 30 s) : 15 trouvés sur 51 (14 fusionnés, 13 pas entendus, 5 mal découpés, 2 supprimés par le
+  décodage). Au-delà de 2 min : 93 % trouvés.
+- **Le décodage n'est pas en cause** : sans aucune pénalité par solo (`solo_cost = 0`), +3 solos courts trouvés mais
+  +18 fausses alarmes ; le meilleur `solo_cost` fixe ne gagne que ~0,01, sur les mêmes données (optimiste).
+- **Solos fusionnés où l'instrument change** : 15 des 29. Le réseau ne voit le changement que dans 2 enchaînements
+  sur 7 (basse courte prise pour le sax chez Sade, synthé pris pour une guitare chez Deep Purple, clarinette pour
+  des cuivres...) : couper au changement d'instrument prédit ne récupérerait presque rien.
+
+### Piste « frontières » (branche `bigru-frontieres`, à entraîner)
+
+**Constat.** Sur les 104 paires de solos consécutifs du dev, 22 sont collées (aucun trou), et **11 ont un trou de
+moins de 2 s, entièrement ignoré à l'entraînement** (marge de ±1 s autour de chaque borne, pour des timecodes
+approximatifs) : le modèle n'apprend jamais qu'il y a une coupure. Dans les trous plus longs, il reste souvent sûr
+qu'un solo continue (p(solo) 0,8 à 0,97 dans 8 trous sur 13).
+
+**Changement, à l'entraînement seulement** (`--gap-weight W`, `train.gap_weight`, 1 = comme avant) :
+1. dans un trou de moins de 2 × la marge entre deux solos, la **fenêtre du milieu** est gardée dans la loss (label
+   « pas solo ») ;
+2. les fenêtres **hors solo à moins de 10 s d'un solo** (`--gap-near-s`) pèsent **W fois plus** dans la loss solo :
+   trous entre deux solos et débordements avant / après. Le modèle est plus puni quand il prolonge un solo ou en
+   fusionne deux.
+
+La **validation ne change pas** (mêmes labels, même masque, sans poids) : choix de l'époque, réglage du décodage et
+scores restent comparables à la base. Les solos **collés** (22 paires) ne sont pas visés : sans trou, seul un
+changement de soliste les sépare.
+
+```powershell
+.\scripts\train_frontieres.ps1                       # 6 runs : base et gapw3, graines 1-3, puis diagnostics + comparaison
+.\scripts\train_frontieres.ps1 -Folds 0,1 -MaxEpochs 1 -Suffix _essai -Only 1,2   # essai rapide avant
+```
+```bash
+./scripts/train_frontieres.sh                        # macOS / Linux ; ./scripts/train_frontieres.sh 2 4 6 si la base est faite
+```
+Résultat : `outputs/logs/frontieres_compare.log`. À juger d'abord sur les **solos fusionnés, mal découpés et
+fausses alarmes qui touchent un solo** (lignes « Erreurs de frontières »), puis sur le F1 moyen.
+
 **Attention** : les chiffres de validation sont un peu optimistes (le seuil et l'arrêt sont choisis sur la
 validation). Le chiffre honnête est celui du test, à calculer une seule fois, quand tous les choix sont faits.
 

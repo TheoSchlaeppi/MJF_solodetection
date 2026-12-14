@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from solodetection.data.annotations import Recording
-from solodetection.data.labels import window_instruments, window_labels
+from solodetection.data.labels import boundary_weights, window_instruments, window_labels
 from solodetection.features.audio.context import audio_context
 from solodetection.features.store import load_features
 from solodetection.features.video.processing import VideoFeatureProcessor
@@ -67,6 +67,7 @@ class Sequence:
     inst: np.ndarray | None = None         # (T,) int64, famille du soliste, -1 hors solo
     rec: Recording | None = None
     extra: dict = field(default_factory=dict)  # ex. probs PANNs et features vidéo brutes (baseline)
+    weight: np.ndarray | None = None       # (T,) float32, poids de la loss solo (piste frontières ; None = 1)
 
     def __len__(self) -> int:
         arrays = list(self.feats.values()) or list(self.extra.values()) or [self.y]
@@ -103,9 +104,11 @@ def fit_video_processor(raw: dict[str, dict], names_in: list[str], train_names: 
 
 def make_sequence(name: str, raw: dict[str, np.ndarray], modalities, processor: VideoFeatureProcessor | None,
                   rec: Recording | None = None, window_s: float = 0.5, margin_s: float = 1.0,
-                  song_norm: bool = False) -> Sequence:
+                  song_norm: bool = False, gap_weight: float = 1.0, gap_near_s: float = 10.0) -> Sequence:
     """Assemble les modalités demandées (coupées à la même longueur) + labels si `rec` est donné.
-    song_norm : MERT et PANNs centrés-réduits sur la vidéo (voir en tête du module)."""
+    song_norm : MERT et PANNs centrés-réduits sur la vidéo (voir en tête du module).
+    gap_weight != 1 (piste « frontières », pour le TRAIN seulement) : centre des trous courts entre deux solos gardé
+    dans la loss, et poids gap_weight pour les fenêtres hors solo à moins de gap_near_s d'un solo."""
     feats: dict[str, np.ndarray] = {}
     for m in modalities:
         if m == "pos":
@@ -126,8 +129,10 @@ def make_sequence(name: str, raw: dict[str, np.ndarray], modalities, processor: 
         feats = {m: (position_features(T, window_s) if m == "pos" else feats[m]) for m in modalities}
     seq = Sequence(name=name, feats=feats, rec=rec, extra=extra)
     if rec is not None:
-        seq.y, seq.mask = window_labels(rec, T, window_s, margin_s)
+        seq.y, seq.mask = window_labels(rec, T, window_s, margin_s, keep_gap_centers=gap_weight != 1.0)
         seq.inst = window_instruments(rec, T, window_s)
+        if gap_weight != 1.0:
+            seq.weight = boundary_weights(rec, T, window_s, gap_near_s, gap_weight)
     return seq
 
 
@@ -182,4 +187,9 @@ def _pad(items: list[tuple[Sequence, int, int]]) -> dict:
             out["y"][k, : b - a] = s.y[a:b]
             out["mask"][k, : b - a] = s.mask[a:b]
             out["inst"][k, : b - a] = s.inst[a:b]
+        if any(s.weight is not None for s, _, _ in items):
+            out["weight"] = np.ones((B, Lmax), np.float32)
+            for k, (s, a, b) in enumerate(items):
+                if s.weight is not None:
+                    out["weight"][k, : b - a] = s.weight[a:b]
     return out

@@ -70,6 +70,8 @@ def summary(report: dict) -> str:
         f"  Solos    : F1 {s['f1']:.3f} (précision {s['precision']:.3f}, rappel {s['recall']:.3f}) | "
         f"F1 avec instrument {s['f1_inst']:.3f} | {s['tp']}/{s['n_gt']} trouvés, {s['n_pred']} prédits",
         f"             erreur médiane début {s['onset_err_median_s']:.1f} s, fin {s['offset_err_median_s']:.1f} s",
+        f"  Avec la règle intro/solo : F1 {s['f1_intro']:.3f} | F1 avec instrument {s['f1_inst_intro']:.3f} | "
+        f"{s['n_intro']} solo(s) prédit(s) au début non compté(s) comme fausse alarme",
         f"  Instrument (sur les solos annotés) : appris {i['learned']['acc']:.3f} "
         f"(équilibré {i['learned']['balanced_acc']:.3f})",
     ]

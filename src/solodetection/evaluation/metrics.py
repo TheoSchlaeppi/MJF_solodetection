@@ -52,8 +52,22 @@ def iou(a: tuple[float, float], b: tuple[float, float]) -> float:
     return inter / union if union > 0 else 0.0
 
 
-def match_segments(pred, gt, min_iou: float = 0.5) -> dict:
-    """pred : segments prédits (objets avec start_s, end_s, family) ; gt : [(début, fin, famille)]."""
+# Règle « intro/solo » (voir README, « Deux scores : strict et avec la règle intro/solo ») : un solo prédit qui
+# COMMENCE dans les INTRO_START_S premières secondes de la vidéo et ne touche AUCUN solo annoté n'est pas compté comme
+# fausse alarme dans le score « avec intros » (intro qu'on peut confondre avec un solo, ou solo non annoté).
+# Le score strict ne change pas et reste celui qui sert à régler le décodage.
+INTRO_START_S = 15.0
+
+
+def is_intro_solo(start_s: float, intro_s: float = INTRO_START_S) -> bool:
+    """Un solo prédit qui commence au tout début de la vidéo : étiqueté « intro_solo » en sortie."""
+    return start_s <= intro_s
+
+
+def match_segments(pred, gt, min_iou: float = 0.5, intro_s: float = INTRO_START_S) -> dict:
+    """pred : segments prédits (objets avec start_s, end_s, family) ; gt : [(début, fin, famille)].
+    n_intro : solos prédits non appariés, qui commencent avant intro_s et ne chevauchent aucun solo annoté
+    (comptés dans n_pred pour le score strict, retirés pour le score « avec intros »)."""
     pairs = sorted(((iou((p.start_s, p.end_s), g[:2]), i, j)
                     for i, p in enumerate(pred) for j, g in enumerate(gt)), reverse=True)
     used_p, used_g, matches = set(), set(), []
@@ -65,8 +79,11 @@ def match_segments(pred, gt, min_iou: float = 0.5) -> dict:
         used_p.add(i)
         used_g.add(j)
         matches.append((i, j))
+    n_intro = sum(1 for i, p in enumerate(pred)
+                  if i not in used_p and is_intro_solo(p.start_s, intro_s)
+                  and not any(min(p.end_s, g[1]) > max(p.start_s, g[0]) for g in gt))
     return {
-        "n_pred": len(pred), "n_gt": len(gt), "tp": len(matches),
+        "n_pred": len(pred), "n_gt": len(gt), "tp": len(matches), "n_intro": n_intro,
         "tp_inst": sum(pred[i].family == gt[j][2] for i, j in matches),
         "onset_err": [abs(pred[i].start_s - gt[j][0]) for i, j in matches],
         "offset_err": [abs(pred[i].end_s - gt[j][1]) for i, j in matches],
@@ -77,6 +94,8 @@ def aggregate_segments(stats: list[dict]) -> dict:
     tp = sum(s["tp"] for s in stats)
     tpi = sum(s["tp_inst"] for s in stats)
     n_pred, n_gt = sum(s["n_pred"] for s in stats), sum(s["n_gt"] for s in stats)
+    n_intro = sum(s.get("n_intro", 0) for s in stats)
+    n_pred_i = n_pred - n_intro   # score « avec intros » : les intro/solo ne sont pas des fausses alarmes
     on = [e for s in stats for e in s["onset_err"]]
     off = [e for s in stats for e in s["offset_err"]]
     return {
@@ -88,6 +107,10 @@ def aggregate_segments(stats: list[dict]) -> dict:
         "onset_err_median_s": float(np.median(on)) if on else float("nan"),
         "offset_err_median_s": float(np.median(off)) if off else float("nan"),
         "n_pred": n_pred, "n_gt": n_gt, "tp": tp,
+        "n_intro": n_intro,
+        "precision_intro": tp / n_pred_i if n_pred_i else float("nan"),
+        "f1_intro": _f1(tp, n_pred_i - tp, n_gt - tp),
+        "f1_inst_intro": _f1(tpi, n_pred_i - tpi, n_gt - tpi),
     }
 
 
