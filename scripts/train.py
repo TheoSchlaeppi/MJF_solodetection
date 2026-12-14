@@ -67,7 +67,9 @@ def main() -> int:
     p.add_argument("--folds", default=None, help="'all', une liste '0,2', ou rien = split.val_fold du config")
     p.add_argument("--modalities", default=None, help="ex. mert,panns,video (défaut : model.modalities du config)")
     p.add_argument("--name", default=None, help="nom du run (défaut : bigru_<modalités>)")
-    p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
+    p.add_argument("--device", default="cuda" if torch.cuda.is_available()
+                   else "mps" if torch.backends.mps.is_available() else "cpu",
+                   help="défaut : cuda, sinon mps (GPU Apple), sinon cpu")
     p.add_argument("--song-norm", action="store_true",
                    help="MERT et PANNs centrés-réduits par vidéo (défaut : data.song_norm du config)")
     p.add_argument("--temporal", default=None, choices=TEMPORAL,
