@@ -21,13 +21,16 @@ video:
   yolo_world: false
 
 model:
-  temporal: bigru   # seul implémenté (models/temporal.py)
+  temporal: bigru   # bigru | tcn (models/temporal.py) ; scripts/train.py --temporal tcn
   modalities: [mert, panns, video, panns_ctx]   # ablations : scripts/train.py --modalities mert,panns,video
   # panns_ctx = contraste au morceau + voix (21 valeurs, depuis les probas PANNs du cache, sans ré-extraction)
   proj_dim: 64      # chaque modalité projetée sur 64 valeurs
   hidden: 64        # BiGRU : 64 par direction
-  layers: 2
+  layers: 2         # BiGRU seulement
   dropout: 0.3
+  tcn_channels: 96   # TCN seulement : ~185 000 paramètres, comme le BiGRU (~175 000)
+  tcn_kernel: 3
+  tcn_dilations: [1, 2, 4, 8, 16, 32]   # contexte de 127 fenêtres = ±31,5 s
   modality_dropout: 0.3   # proba de masquer une modalité par extrait (au moins une gardée)
 
 train:
