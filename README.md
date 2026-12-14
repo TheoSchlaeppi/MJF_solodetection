@@ -447,26 +447,37 @@ ne corrige pas un réseau aussi sûr de lui sans règle forcée (retirer les sol
 - **extraits qui commencent au début** (`train.start_crop_p`, `--start-crop-p`) : 25 % des extraits d'entraînement
   partent de 0:00, pour que le modèle voie des intros. 0 = tirages identiques à avant.
 
-```bash
-./scripts/train_intro.sh               # macOS / Linux : 4 runs à la suite, puis intro_report.py sur tous
-./scripts/train_intro.sh 1             # seulement pos + 25 % d'extraits au début
-```
-```powershell
-.\scripts\train_intro.ps1              # Windows, mêmes runs (CPU : ~1 h 30-2 h par run)
-.\scripts\train_intro.ps1 -Only 1
-```
-`train.py` prend par défaut `cuda`, sinon `mps` (GPU des Mac Apple Silicon), sinon le CPU. Pour comparer aussi à la
-référence, copier son dossier `outputs/runs/bigru_mert_panns_video` (non versionné) : le lanceur l'ajoute alors au
-tableau. Sinon, ses chiffres sont ceux ci-dessus.
+**Plan de comparaison : 3 graines, à graine égale.** Un entraînement seul varie de 0,08 à 0,11 en F1 : une paire de
+runs ne permet pas de conclure. Le lanceur entraîne donc, pour les graines 1, 2 et 3, la **base** (sans `pos`) et
+**pos + 25 % d'extraits au début**, en les alternant (une paire comparable dès les deux premiers runs). Puis il
+compare les deux groupes (`scripts/compare_runs.py` : F1 avec instrument fold par fold, règles et semi-HMM, et AP,
+moyenne ± écart-type) et compte les intros (`scripts/intro_report.py`). Tout se refait avec les annotations
+actuelles : pas besoin du run de référence `bigru_mert_panns_video`, entraîné avant les corrections.
 
-| Run | Pour |
+| Runs (`-Only` / arguments) | Pour |
 |---|---|
-| 1. `bigru_mert_panns_video_pos_start25` | la piste complète |
-| 2. `bigru_mert_panns_video_pos` | la position seule, sans changer les extraits |
-| 3. `..._pos_start25_seed1` et 4. `bigru_mert_panns_video_seed1` | la même comparaison avec une autre graine : le F1 varie de ~0,08 d'un entraînement à l'autre |
+| 1, 3, 5 : `bigru_mert_panns_video_seed{1,2,3}` | la base, sans `pos` |
+| 2, 4, 6 : `bigru_mert_panns_video_pos_start25_seed{1,2,3}` | la piste complète |
+| 7, 8, 9 (pas lancés par défaut) : `bigru_mert_panns_video_pos_seed{1,2,3}` | `pos` seul, à faire seulement si la piste complète aide |
 
-À juger d'abord sur le nombre d'**intros prises** (10 pour la référence) et les **solos du début trouvés** (14 sur 18),
-puis sur le F1. La modalité `pos` est en opt-in : `model.modalities` du config ne change pas.
+```powershell
+.\scripts\train_intro.ps1                          # Windows (GPU NVIDIA pris d'office) : les 6 runs, puis les rapports
+.\scripts\train_intro.ps1 -Folds 0 -MaxEpochs 1 -Suffix _essai -Only 1,2    # essai rapide avant (quelques minutes)
+.\scripts\train_intro.ps1 -Only 7,8,9              # ensuite, si utile : pos seul
+```
+```bash
+./scripts/train_intro.sh                           # macOS / Linux, mêmes runs (garde le Mac éveillé)
+```
+`train.py` prend par défaut `cuda`, sinon `mps` (GPU des Mac Apple Silicon), sinon le CPU. Un run terminé
+(`semihmm_report.json` présent) est sauté : on peut relancer après une interruption. Résultats :
+`outputs/logs/intro_compare.log` (tableau des moyennes) et `outputs/logs/intro_report.log` (intros).
+Les runs de base `bigru_mert_panns_video_seed{1,2,3}` sont les mêmes que ceux des branches `bigru-songcenter` et
+`tcn` (même code, mêmes graines) : déjà calculés ailleurs, il suffit de copier leurs dossiers dans `outputs/runs/`
+pour qu'ils soient sautés.
+
+À juger sur le nombre d'**intros prises** (10 pour la référence) et les **solos du début trouvés** (14 sur 18), puis
+sur le F1 moyen : un écart plus petit que les écarts-types ne permet pas de conclure. La modalité `pos` est en
+opt-in : `model.modalities` du config ne change pas.
 
 **Attention** : les chiffres de validation sont un peu optimistes (le seuil et l'arrêt sont choisis sur la
 validation). Le chiffre honnête est celui du test, à calculer une seule fois, quand tous les choix sont faits.
