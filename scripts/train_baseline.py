@@ -67,7 +67,7 @@ def main() -> int:
 
     recs = load_recordings(repo_path("annotations/solos_timecodes_split.csv"))
     folds = parse_folds(args.folds, cfg, recs)
-    dev = [r for r in recs if r.split == "dev"]   # le test n'est jamais chargé ici
+    dev = [r for r in recs if r.split in ("dev", "train")]   # le test n'est jamais chargé ici
     if args.max_videos:
         dev = dev[: args.max_videos]
     feat_dir = features_root(cfg["data"]["features_dir"])

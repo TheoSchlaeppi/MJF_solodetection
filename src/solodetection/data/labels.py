@@ -61,5 +61,6 @@ def window_instruments(rec: Recording, n_windows: int, window_s: float = 0.5) ->
     t = (np.arange(n_windows) + 0.5) * window_s
     inst = np.full(n_windows, -1, np.int64)
     for s in rec.solos:
-        inst[(t >= s.start_s) & (t < s.end_s)] = family_index(s.instrument)
+        if s.instrument.strip():   # instrument non renseigné : le solo compte, pas son instrument (reste à -1)
+            inst[(t >= s.start_s) & (t < s.end_s)] = family_index(s.instrument)
     return inst
