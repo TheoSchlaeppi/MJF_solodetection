@@ -603,7 +603,7 @@ trouvés 102 → 102. Graines 2 et 3 non lancées.
 **Attention** : les chiffres de validation sont un peu optimistes (le seuil et l'arrêt sont choisis sur la
 validation). Le chiffre honnête est celui du test, à calculer une seule fois, quand tous les choix sont faits.
 
-### Piste « vidéo relative » (branche `bigru-video-rel`, à entraîner)
+### Piste « vidéo relative » (branche `bigru-video-rel`) : négative, non retenue
 
 **Constat** (`scripts/diagnose_video.py`, features vidéo brutes des 76 vidéos de dev, sans entraînement, résultat
 dans `outputs/logs/diagnostic_video.log`). Au MJF, la réalisation montre le soliste :
@@ -636,7 +636,34 @@ réextraire, aucune statistique du train, marche aussi pour une nouvelle vidéo.
 ./scripts/train_video_rel.sh 1 2             # macOS / Linux, mêmes runs
 ```
 Résultat : `outputs/logs/video_rel_compare.log`. À juger **à graine égale** (même machine), d'abord sur les solos
-**pas entendus** (le but) et **trouvés**, puis sur le F1. Si la graine 1 est encourageante, lancer les graines 2 et 3.
+**pas entendus** (le but) et **trouvés**, puis sur le F1.
+
+**Résultat (Mac, 3 graines, comparé à la base de mêmes graines) : pas de gain, modèle plus instable.**
+
+| moyenne sur 3 graines | base | video_rel | écart |
+|---|---|---|---|
+| F1 inst semi-HMM (fold par fold) | 0,602 ± 0,019 | 0,599 ± 0,035 | −0,003 |
+| F1 inst règles | 0,574 ± 0,014 | 0,537 ± 0,035 | −0,036 |
+| AP des fenêtres | 0,862 | 0,859 | −0,003 |
+| semi-HMM + règle intro/solo | 0,620 | 0,618 | −0,002 |
+| solos trouvés (bon instrument) | 104,7 | 100,7 | −4,0 |
+| solos pas entendus (le but) | 15,3 | 17,7 | +2,3 |
+| solos fusionnés | 39,0 | 36,7 | −2,3 |
+| fausses alarmes | 58,3 | 52,0 | −6,3 |
+
+À graine égale, semi-HMM +0,001 / +0,033 / −0,044 et règles −0,049 / −0,001 / −0,059. La graine 1 seule montrait
+17 fausses alarmes en moins (62 → 45) : en moyenne sur 3 graines, il n'en reste que 6, dans le bruit.
+
+**Pourquoi ça n'aide pas**, alors que la caméra montre bien le soliste :
+1. le diagnostic mesure « pendant un solo, le soliste est montré » (88 %), mais le modèle a besoin de l'inverse :
+   « un instrumentiste mis en avant ⇒ solo ». C'est souvent faux (riff, break, thème joué ensemble ; ≈ 11 cuts par
+   minute). **`video_rel` seule prédit les fenêtres de solo avec un AP de 0,51, pour 0,40 au hasard** : un signal
+   réel mais faible (sonde linéaire sur MERT + PANNs : 0,74) ;
+2. l'information est en grande partie redondante : le BiGRU reçoit déjà l'instrument vu à l'image et lit 2 min dans
+   les deux sens ; il peut calculer lui-même « apparaît plus qu'il y a 30 s » ;
+3. les cas visés (≈ 15 solos pas entendus sur 180, de styles tous différents) sont trop peu nombreux pour que le
+   modèle apprenne quand faire confiance à l'image plutôt qu'à l'audio ;
+4. même en les retrouvant tous, le F1 gagnerait ≈ 0,04, à comparer à une variance de 0,02 à 0,035 entre graines.
 
 ## Pistes vidéo à discuter
 
