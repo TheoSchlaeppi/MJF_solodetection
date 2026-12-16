@@ -1,8 +1,8 @@
 """Nouveauté de Foote : où le son ou l'image changent nettement, calculé sur les features en cache, sans apprentissage.
 
 Idée reprise du Jazz Structure Dataset (Balke et al., TISMIR 2022), où cette méthode (MFCC, noyau de 16 ou 32 s)
-fait aussi bien qu'un CNN entraîné pour trouver les frontières de chorus. Chez nous, elle sert à couper deux solos
-ENCHAÎNÉS (sans pause), que le réseau voit souvent comme un seul : un changement de soliste change le timbre
+fait aussi bien qu'un CNN entraîné pour trouver les frontières de chorus. Chez nous, elle propose des bornes candidates au
+juge XGBoost (`segment_scorer.py`) pour couper deux solos ENCHAÎNÉS (sans pause), que le réseau voit souvent comme un seul : un changement de soliste change le timbre
 (MERT, PANNs) et l'image (qui est au premier plan, instrument vu par CLIP), même entre deux saxophonistes.
 
 Pour chaque frontière b entre les pas b-1 et b : bloc gauche [b-L, b) et bloc droit [b, b+L), similarité cosinus,
@@ -11,7 +11,7 @@ pondérée par une gaussienne qui décroît avec la distance à b (noyau en dami
 Elle est forte quand chaque bloc est homogène et que les deux diffèrent. On ne calcule que la bande de la matrice
 d'auto-similarité utile au noyau : O(T × L × D) en mémoire et en calcul, même pour une vidéo de 2 h.
 
-`semi_hmm.viterbi` l'utilise comme bonus sur la transition « solo -> solo enchaîné » (`chain_bonus`).
+Essai abandonné : l'ajouter au semi-HMM comme bonus d'enchaînement n'apportait rien (voir le README, « Essais »).
 """
 
 from __future__ import annotations
@@ -92,15 +92,3 @@ def normalize_novelty(nov: np.ndarray, q: float = 99.0) -> np.ndarray:
     nov = np.asarray(nov, np.float64)
     scale = np.percentile(nov, q) if len(nov) else 0.0
     return np.clip(nov / scale, 0.0, 1.0) if scale > 1e-9 else np.zeros_like(nov)
-
-
-def chain_bonus(raw: dict[str, np.ndarray], source: str, kernel_s: float, window_s: float = 0.5,
-                step_s: float = 1.0) -> np.ndarray:
-    """Features en cache -> nouveauté normalisée (T_pas + 1,) sur la grille du semi-HMM (pas de `step_s`).
-
-    kernel_s : largeur totale du noyau (2 L pas), comme les 16 / 32 s du JSD.
-    """
-    size = max(1, int(round(step_s / window_s)))
-    x = pool(novelty_features(raw, source), size)
-    half = max(1, int(round(kernel_s / (2 * size * window_s))))
-    return normalize_novelty(foote_novelty(x, half))

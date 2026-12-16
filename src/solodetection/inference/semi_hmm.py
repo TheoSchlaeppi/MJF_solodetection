@@ -11,9 +11,7 @@ d'instrument), à partir des mêmes p(solo) et p(instrument), sans réentraîner
   représenter que des durées géométriques, donc favorise les solos très courts). Hors solo : géométrique ;
 - transitions apprises : un solo est suivi soit d'une pause, soit directement d'un autre solo (y compris
   de la même famille : deux guitaristes) ;
-- `solo_cost` par solo, pour régler le compromis précision / rappel ;
-- optionnel, `chain_bonus` : bonus sur la transition « solo -> solo enchaîné » à chaque frontière, en pratique la
-  nouveauté de Foote (`novelty.py`) × un poids : couper deux solos collés là où le son ou l'image changent.
+- `solo_cost` par solo, pour régler le compromis précision / rappel.
 Viterbi trouve le découpage de score maximal, en O(T × durée max × K).
 """
 
@@ -112,13 +110,9 @@ def emissions(p_solo: np.ndarray, p_inst: np.ndarray, P: SemiHMMParams) -> tuple
 
 
 def viterbi(e0: np.ndarray, e1: np.ndarray, prior: SoloPrior, step_s: float = 1.0, solo_cost: float = 0.0,
-            max_solo_s: float = 600.0, chain_bonus: np.ndarray | None = None) -> list[tuple[int, int, int]]:
-    """Découpage optimal -> solos [(début, fin, famille)] en pas, fin exclue.
-
-    chain_bonus (T + 1,) : ajouté au score quand un solo en suit un autre directement à la frontière t."""
+            max_solo_s: float = 600.0) -> list[tuple[int, int, int]]:
+    """Découpage optimal -> solos [(début, fin, famille)] en pas, fin exclue."""
     T, K = e1.shape
-    if chain_bonus is not None and len(chain_bonus) != T + 1:
-        raise ValueError(f"chain_bonus : {len(chain_bonus)} valeurs, il en faut T + 1 = {T + 1}")
     D = min(T, max(1, int(round(max_solo_s / step_s))))
     x = np.log(np.arange(1, D + 1) * step_s)
     # Densité log-normale × pas = probabilité de chaque durée discrète.
@@ -147,7 +141,7 @@ def viterbi(e0: np.ndarray, e1: np.ndarray, prior: SoloPrior, step_s: float = 1.
             a, b = none[t - 1] + stay, solo[t - 1, j] + leave
             none[t], none_from[t] = (a, -1) if a >= b else (b, j)
             none[t] += e0[t - 1]
-        via = solo[t][:, None] + follow + (0.0 if chain_bonus is None else chain_bonus[t])
+        via = solo[t][:, None] + follow
         j = via.argmax(axis=0)
         chained, fresh = via[j, np.arange(K)], none[t] + enter
         start_from[t] = np.where(chained > fresh, j, -1)
@@ -166,30 +160,17 @@ def viterbi(e0: np.ndarray, e1: np.ndarray, prior: SoloPrior, step_s: float = 1.
     return out[::-1]
 
 
-def fit_length(x: np.ndarray, n: int) -> np.ndarray:
-    """Coupe ou complète (par des 0) à n valeurs : les features peuvent avoir un pas de plus ou de moins que p_solo."""
-    x = np.asarray(x, np.float64)[:n]
-    return np.pad(x, (0, n - len(x)))
-
-
 def decode_semi_hmm(p_solo: np.ndarray, p_inst: np.ndarray, prior: SoloPrior, params: SemiHMMParams | None = None,
-                    window_s: float = 0.5, step_s: float = 1.0, novelty: np.ndarray | None = None,
-                    novelty_weight: float = 0.0) -> list[Segment]:
-    """p_solo (T,), p_inst (T, K) -> solos détectés, triés par début (même sortie que postprocess.decode).
-
-    novelty : nouveauté normalisée sur la grille des pas (`novelty.chain_bonus`, T_pas + 1 valeurs) ; le bonus
-    d'enchaînement vaut novelty_weight × novelty. novelty_weight = 0 : décodage inchangé."""
+                    window_s: float = 0.5, step_s: float = 1.0) -> list[Segment]:
+    """p_solo (T,), p_inst (T, K) -> solos détectés, triés par début (même sortie que postprocess.decode)."""
     P = params or SemiHMMParams()
     T = len(p_solo)
     if T == 0:
         return []
     size = max(1, int(round(step_s / window_s)))
     e0, e1 = emissions(_pool(np.asarray(p_solo, np.float64), size), _pool(np.asarray(p_inst, np.float64), size), P)
-    bonus = None
-    if novelty is not None and novelty_weight:
-        bonus = novelty_weight * fit_length(novelty, len(e0) + 1)
     segs = []
-    for a, b, k in viterbi(e0, e1, prior, size * window_s, P.solo_cost, chain_bonus=bonus):
+    for a, b, k in viterbi(e0, e1, prior, size * window_s, P.solo_cost):
         sl = slice(a * size, min(b * size, T))
         w = np.asarray(p_solo[sl], np.float64) + 1e-6
         probs = (p_inst[sl] * w[:, None]).sum(0) / w.sum()

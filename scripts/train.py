@@ -73,11 +73,6 @@ def main() -> int:
     p.add_argument("--seed", type=int, default=None,
                    help="graine : tirage des extraits, dropout ET poids initiaux du modèle (défaut : train.seed du "
                         "config, poids initiaux inchangés). Plusieurs graines = mesurer la variance d'un entraînement")
-    p.add_argument("--gap-weight", type=float, default=None,
-                   help="piste frontières : poids des fenêtres hors solo à moins de --gap-near-s d'un solo (trous entre "
-                        "deux solos, débordements), et centre des trous courts gardé (défaut : train.gap_weight, 1 = "
-                        "comme avant). Entraînement seulement : la validation ne change pas")
-    p.add_argument("--gap-near-s", type=float, default=None, help="voir --gap-weight (défaut train.gap_near_s, 10)")
     p.add_argument("--start-crop-p", type=float, default=None,
                    help="part des extraits d'entraînement qui commencent au début de la vidéo (défaut : "
                         "train.start_crop_p du config, 0). Avec la modalité pos : apprendre que les intros ne sont "
@@ -93,8 +88,6 @@ def main() -> int:
     if args.start_crop_p is not None:
         tcfg["start_crop_p"] = args.start_crop_p
     start_p = float(tcfg.get("start_crop_p", 0.0))
-    gap_w = float(args.gap_weight if args.gap_weight is not None else tcfg.get("gap_weight", 1.0))
-    gap_near = float(args.gap_near_s if args.gap_near_s is not None else tcfg.get("gap_near_s", 10.0))
     mods = args.modalities.split(",") if args.modalities else list(mcfg.get("modalities", MODALITIES))
     unknown = set(mods) - set(MODALITIES)
     if unknown:
@@ -105,7 +98,6 @@ def main() -> int:
     song_norm = args.song_norm or bool(cfg["data"].get("song_norm", False))
     run_dir = repo_path("outputs/runs") / (args.name or "bigru_" + "_".join(mods) + ("_songnorm" if song_norm else "")
                                            + (f"_start{round(100 * start_p)}" if start_p > 0 else "")
-                                           + (f"_gapw{gap_w:g}" if gap_w != 1.0 else "")
                                            + (f"_seed{args.seed}" if args.seed is not None else ""))
 
     recs = load_recordings(repo_path("annotations/solos_timecodes_split.csv"))
@@ -115,7 +107,6 @@ def main() -> int:
     (run_dir / PARAMS_FILE).unlink(missing_ok=True)   # réglages d'un entraînement précédent : plus valables
 
     print(f"Run {run_dir.name} | modalités {mods} | song_norm {song_norm} | extraits au début {start_p:.0%} | "
-          f"poids frontières {gap_w:g} (à {gap_near:g} s) | "
           f"folds {folds} | device {args.device}")
     print(f"Chargement des features de {len(dev)} vidéos de dev depuis {feat_dir} ...")
     t0 = time.time()
@@ -131,9 +122,7 @@ def main() -> int:
         print(f"\n=== Fold {fold} ===")
         splits = split_recordings(dev, fold)
         proc = fit_video_processor(raw, names_in, [r.video_filename for r in splits["train"]], window_s)
-        # piste frontières : poids et trous courts pour le TRAIN seulement (validation identique à la base)
-        seqs = {s: [make_sequence(r.video_filename, raw[r.video_filename], mods, proc, r, window_s, margin, song_norm,
-                                  gap_weight=gap_w if s == "train" else 1.0, gap_near_s=gap_near)
+        seqs = {s: [make_sequence(r.video_filename, raw[r.video_filename], mods, proc, r, window_s, margin, song_norm)
                     for r in splits[s]] for s in ("train", "val")}
         print(f"  train {len(seqs['train'])} vidéos, val {len(seqs['val'])} vidéos")
 
@@ -175,7 +164,6 @@ def main() -> int:
         report["modalities"] = mods
         report["song_norm"] = song_norm
         report["start_crop_p"] = start_p
-        report["gap_weight"], report["gap_near_s"] = gap_w, gap_near
         (run_dir / "decode_params.json").write_text(to_json(params.to_dict()), encoding="utf-8")
         (run_dir / "cv_report.json").write_text(to_json(report), encoding="utf-8")
         print(f"  paramètres de décodage communs {params.to_dict()}")
