@@ -3,6 +3,18 @@
 CS-433 project: detect **when a solo starts and ends** in concert videos from the
 Montreux Jazz Festival (1970–2020).
 
+**Best result**: BiGRU on MERT + PANNs + video features, semi-HMM decoding: **F1 of solos with the right instrument
+0.635** (window AP 0.868), cross-validation on the 76 dev videos (180 solos), decoding tuned on 4 folds and evaluated
+on the 5th. Retrained with three other seeds, the same model averages 0.607 ± 0.017.
+
+**Data access**: the Montreux Jazz Festival videos are copyrighted and are not distributed with this repository. To
+obtain them, contact EPFL's [Cultural Heritage & Innovation Center](https://www.epfl.ch/research/domains/centre-innovation-patrimoines-culturels/),
+which runs the Montreux Jazz Digital Project.
+
+**Similar project**: have a look at the **Jazz Structure Dataset (JSD)** (Balke et al., TISMIR 2022,
+[paper](https://doi.org/10.5334/tismir.131), [annotations and code](https://github.com/stefan-balke/jsd)): 340 jazz
+recordings annotated with their structure, solos and solo instruments. Our boundary evaluation follows its method.
+
 ## Contents
 
 1. [Overview](#overview)
@@ -51,7 +63,8 @@ Main only keeps the best model (BiGRU on `mert,panns,video`, semi-HMM decoding),
 baselines. The code of every other experiment was removed; the "Where" column gives the commit that still has it
 (`git show <commit>:<file>`, or `git switch --detach <commit>` to rerun it).
 
-**Reference: BiGRU mert + panns + video, 3 seeds: 0.607 ± 0.017** (rules 0.546, window AP 0.833).
+**Best model: BiGRU mert + panns + video, F1 inst 0.635** (window AP 0.868). Mean over 3 other seeds:
+0.607 ± 0.017 (rules 0.546, window AP 0.833).
 
 | Experiment | Result | Verdict | Where |
 |---|---|---|---|
@@ -139,17 +152,8 @@ only (76 videos, 176 solos). `solos_timecodes.csv` keeps the original annotation
 
 The scores in this README predate these fixes, unless stated otherwise.
 
-**Tiny Desk concerts (in preparation, no result yet).** The model misses short solos inside songs (soul, R&B,
-funk, pop). NPR Music Tiny Desk concerts are full of them, so `scripts/tinydesk_candidates.py` lists the channel's
-videos (titles and durations only, no download), keeps the concerts filmed at the NPR office whose artist plays a
-style with solos (MusicBrainz tags), and puts first the 47 concerts known for their solos
-(`annotations/tinydesk_known.tsv`, found by web search, each with a source). They would go to **training only**:
-validation and test stay Montreux. Downloading needs the supervisor's agreement (platform terms, NPR rights).
-
-```powershell
-.venv\python.exe scripts/tinydesk_candidates.py            # writes outputs/tinydesk/candidates.tsv, kept_ids.txt
-.venv\python.exe scripts/tinydesk_candidates.py --offline  # without MusicBrainz requests (cache only)
-```
+**Possible extra data**: NPR Music Tiny Desk concerts, full of short solos inside songs (soul, R&B, funk), could be
+an interesting source of training data for the solos the model misses most.
 
 `configs/default.yaml → split.val_fold` chooses the validation fold (`null` = all of dev in train).
 
@@ -324,12 +328,11 @@ scripts/
   train.py            BiGRU / TCN, 1 fold or 5 folds        train_baseline.py   logistic regression
   retune.py           re-choose the rule decoding           eval_semihmm.py     tune + score the semi-HMM
   diagnose_errors.py  one cause per solo                    compare_runs.py     compare groups of seeds
-  boundary_report.py  start / end accuracy (JSD method)     tinydesk_candidates.py  Tiny Desk concerts to annotate
+  boundary_report.py  start / end accuracy (JSD method)
   predict.py          solos of a new video                  evaluate.py         test set (once, at the end)
   plot_results.py     result figures                        make_splits.ps1     original split (do not rerun)
 src/solodetection/
-  data/               annotations, splits, dataset (sequences for the model), instruments (7 families), labels,
-                      tinydesk_candidates
+  data/               annotations, splits, dataset (sequences for the model), instruments (7 families), labels
   features/
     windowing.py      0.5 s grid      store.py   .npz read/write
     audio/            io (ffmpeg), MERT, PANNs
@@ -340,7 +343,7 @@ src/solodetection/
   evaluation/         metrics (windows, segments, instrument, intro/solo rule), boundaries, report
   baselines/          zero-shot instrument (PANNs + CLIP), logistic regression without a temporal model
   utils/              paths ($MJF_DATA_ROOT), config
-annotations/          solos_timecodes.csv (original), solos_timecodes_split.csv (split + hand fixes), tinydesk_known.tsv
+annotations/          solos_timecodes.csv (original), solos_timecodes_split.csv (split + hand fixes)
 tests/                tests on synthetic data
 ```
 

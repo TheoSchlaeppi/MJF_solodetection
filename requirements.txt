@@ -17,7 +17,3 @@ lap>=0.5.12           # track association (ByteTrack)
 tqdm
 pillow
 clip @ git+https://github.com/ultralytics/CLIP.git   # CLIP: classify musicians
-
-# --- Optional: Tiny Desk candidate list (scripts/tinydesk_candidates.py) ---
-# yt-dlp      # lists the channel's titles and durations, no download
-# requests    # MusicBrainz tags
