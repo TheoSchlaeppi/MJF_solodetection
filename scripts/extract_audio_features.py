@@ -13,14 +13,18 @@ Example:
 """
 
 import argparse
+import sys
 import unicodedata
 from collections import Counter
 from pathlib import Path
 
-from solodetection.data.annotations import load_recordings
-from solodetection.features.store import save_features
-from solodetection.utils.config import load_config
-from solodetection.utils.paths import data_root, feature_file, repo_path
+REPO_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO_ROOT / "src"))
+
+from solodetection.data.annotations import load_recordings  # noqa: E402
+from solodetection.features.store import save_features  # noqa: E402
+from solodetection.utils.config import load_config  # noqa: E402
+from solodetection.utils.paths import data_root, feature_file, repo_path  # noqa: E402
 
 
 def find_files(directory: Path, names: list[str]) -> tuple[dict[str, Path], list[str]]:

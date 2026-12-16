@@ -39,8 +39,6 @@ KEYPOINT_NAMES = (
 )
 N_KPT = len(KEYPOINT_NAMES)
 
-DETECTION_KEYS = ("frame", "time_s", "track_id", "box_xyxyn", "box_conf", "kpt_xyn", "kpt_conf")
-
 # Detection threshold passed to YOLO when tracking people. It must stay LOW (0.1):
 # ByteTrack/BoT-SORT use weak detections (0.1-0.25) to extend existing tracks.
 # A 0.25 threshold removes them and makes IDs switch as soon as a detection weakens.
