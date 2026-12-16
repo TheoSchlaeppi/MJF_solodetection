@@ -46,8 +46,6 @@ def main() -> int:
     p.add_argument("--modalities", default=None, help="e.g. mert,panns,video (default: model.modalities from the config)")
     p.add_argument("--context-s", type=float, default=0.0,
                    help="0 = each window alone; e.g. 16 = + mean of the features over ±8 s")
-    p.add_argument("--song-norm", action="store_true",
-                   help="MERT and PANNs standardized per video (default: data.song_norm from the config)")
     p.add_argument("--C", type=float, default=0.01, help="inverse of the L2 regularization")
     p.add_argument("--name", default=None, help="run name (default: logreg[_ctx<s>]_<modalities>)")
     p.add_argument("--max-videos", type=int, default=None, help="limits dev (e.g. 12 to test the script)")
@@ -61,9 +59,8 @@ def main() -> int:
     window_s = float(cfg["data"]["window_s"])
     video_input = cfg["data"].get("video_features", "video_v2")
     margin = float(cfg.get("train", {}).get("ignore_margin_s", 1.0))
-    song_norm = args.song_norm or bool(cfg["data"].get("song_norm", False))
     tag = "logreg" + (f"_ctx{args.context_s:g}" if args.context_s > 0 else "")
-    run_dir = repo_path("outputs/runs") / (args.name or tag + "_" + "_".join(mods) + ("_songnorm" if song_norm else ""))
+    run_dir = repo_path("outputs/runs") / (args.name or tag + "_" + "_".join(mods))
 
     recs = load_recordings(repo_path("annotations/solos_timecodes_split.csv"))
     folds = parse_folds(args.folds, cfg, recs)
@@ -72,10 +69,10 @@ def main() -> int:
         dev = dev[: args.max_videos]
     feat_dir = features_root(cfg["data"]["features_dir"])
 
-    print(f"Run {run_dir.name} | modalities {mods} | context {args.context_s:g} s | song_norm {song_norm} | C {args.C} | folds {folds}")
+    print(f"Run {run_dir.name} | modalities {mods} | context {args.context_s:g} s | C {args.C} | folds {folds}")
     print(f"Loading features of {len(dev)} dev videos from {feat_dir} ...")
     t0 = time.time()
-    raw = {r.video_filename: load_raw(feat_dir, r.video_filename, MODALITIES, video_input, window_s) for r in dev}
+    raw = {r.video_filename: load_raw(feat_dir, r.video_filename, MODALITIES, video_input) for r in dev}
     names_in = video_feature_names(feat_dir, dev[0].video_filename, video_input)
     panns_labels = load_features(feature_file(feat_dir, "panns/Cnn14", dev[0].video_filename))[1]["labels"]
     print(f"  {time.time() - t0:.0f} s")
@@ -88,7 +85,7 @@ def main() -> int:
             print("  empty fold (--max-videos too small?), skipped")
             continue
         proc = fit_video_processor(raw, names_in, [r.video_filename for r in splits["train"]], window_s)
-        seqs = {s: [make_sequence(r.video_filename, raw[r.video_filename], mods, proc, r, window_s, margin, song_norm)
+        seqs = {s: [make_sequence(r.video_filename, raw[r.video_filename], mods, proc, r, window_s, margin)
                     for r in splits[s]] for s in ("train", "val")}
         print(f"  train {len(seqs['train'])} videos, val {len(seqs['val'])} videos")
         t0 = time.time()
@@ -105,7 +102,7 @@ def main() -> int:
         out = run_dir / f"fold{fold}"
         out.mkdir(parents=True, exist_ok=True)
         joblib.dump({"model": model, "modalities": mods, "families": list(FAMILIES), "fold": fold,
-                     "video_input": video_input, "song_norm": song_norm, "video_processor": proc.state() if "video" in mods else None,
+                     "video_input": video_input, "video_processor": proc.state() if "video" in mods else None,
                      "decode_params": params.to_dict()}, out / "model.joblib")
         (out / "report.json").write_text(to_json(report), encoding="utf-8")
         np.savez(out / "val_preds.npz", names=np.array([s.name for s in seqs["val"]]),
@@ -118,7 +115,7 @@ def main() -> int:
         params, _ = tune_params([(ps, pi, gt_segments(s.rec)) for s, ps, pi in oof], window_s,
                                 cfg.get("postprocess", {}).get("grid"))
         report = evaluate(oof, params, FAMILIES, window_s, panns_labels, names_in)
-        report.update(folds=folds, modalities=mods, context_s=args.context_s, C=args.C, song_norm=song_norm)
+        report.update(folds=folds, modalities=mods, context_s=args.context_s, C=args.C)
         (run_dir / "decode_params.json").write_text(to_json(params.to_dict()), encoding="utf-8")
         (run_dir / "cv_report.json").write_text(to_json(report), encoding="utf-8")
         print(f"  shared decoding parameters {params.to_dict()}")

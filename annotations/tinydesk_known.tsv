@@ -1,0 +1,52 @@
+# Tiny Desk concerts known for their solos (web search, December 2026). Always kept by scripts/tinydesk_candidates.py.
+# status: confirmed = solo cited in a review; probable = judging by the band (brass, guitar...), to check by watching.
+# group: A soul/funk/R&B songs; B rock/blues guitar; C rare families (bass, drums, trumpet); D instrumental jazz (already well covered, not very useful).
+# The name is searched INSIDE the artist of the video title ("cory henry" finds "Cory Henry & The Funk Apostles").
+artist	status	instrument	group	source
+Brownout	confirmed	guitar, brass	A	https://www.npr.org/2020/01/10/794013756/brownout-tiny-desk-concert
+Cory Henry	confirmed	keyboards	A	https://www.npr.org/2018/10/04/654325660/cory-henry-tiny-desk-concert
+PJ Morton	confirmed	keyboards	A	https://www.nhpr.org/2018-07-02/pj-morton-tiny-desk-concert
+Ghost-Note	confirmed	drums	A	https://npr.org/2025/11/17/g-s1-81566/ghost-note-tiny-desk-concert
+Tower of Power	probable	sax	A	https://www.npr.org/2018/08/10/637436598/tower-of-power-tiny-desk-concertk
+Lucky Daye	probable	brass, guitar	A	https://www.npr.org/2019/05/23/726375949/lucky-daye-tiny-desk-concert
+Raphael Saadiq	probable	guitar	A	https://www.wfae.org/2019-12-05/raphael-saadiq-tiny-desk-concert
+Durand Jones	probable		A	https://www.npr.org/2024/11/14/g-s1-34067/durand-jones-tiny-desk-concert
+Butcher Brown	probable	sax, guitar	A	https://npr.org/2024/02/28/1234195743/tiny-desk-concert-butcher-brown
+Moonchild	probable	winds	A	https://www.npr.org/2019/12/16/786508866/moonchild-tiny-desk-concert
+Avery Sunshine	probable	guitar, organ	A	https://www.npr.org/2017/05/01/526384768/avery-sunshine-tiny-desk-concert
+Bilal	probable	guitar	A	https://www.nhpr.org/2025-01-21/bilal-tiny-desk-concert
+Mac Ayres	probable	guitar	A	https://www.npr.org/2026/09/03/g-s1-139810/mac-ayres-tiny-desk-concert
+Tiana Major9	probable		A	https://www.npr.org/2026/03/16/g-s1-111828/tiana-major9-tiny-desk-concert
+Lady Wray	probable		A	https://wnyc.org/story/lady-wray-tiny-desk-concert
+Joyce Wrice	probable		A	https://www.michiganpublic.org/2022-10-18/joyce-wrice-tiny-desk-concert
+Brittany Howard	probable	guitar	A	https://www.michiganpublic.org/2019-10-15/brittany-howard-tiny-desk-concert
+Trouble Funk	probable	brass	A	https://www.kjzz.org/2018-05-30/trouble-funk-tiny-desk-concert
+Chaka Khan	probable	guitar	A	https://www.jambase.com/article/best-tiny-desk-concerts-of-2024-phish-billie-eilish-kamasi-washington
+Nile Rodgers	probable	guitar	A	https://www.jambase.com/article/best-tiny-desk-concerts-2023
+George Clinton	probable	guitar	A	https://www.npr.org/tinydeskconcerts
+Tank and the Bangas	probable	sax, flute	A	https://www.npr.org/2021/02/12/965828676/nelson-georges-5-favorite-tiny-desk-concerts
+H.E.R.	probable	guitar	A	https://www.npr.org/2021/02/12/965828676/nelson-georges-5-favorite-tiny-desk-concerts
+Lizzo	probable	flute	A	https://blackamericaweb.com/2026/06/11/tiny-desk-best-episodes-juvenile-mannie-fresh-joe-rick-ross-usher-alicia-keys-scarface-erykah-badu-tank-lizzo-swv-isley-brothers/
+Anderson .Paak	probable	drums	A	https://blackamericaweb.com/2026/06/11/tiny-desk-best-episodes-juvenile-mannie-fresh-joe-rick-ross-usher-alicia-keys-scarface-erykah-badu-tank-lizzo-swv-isley-brothers/
+Sharon Jones	probable	brass, guitar	A	https://blackamericaweb.com/2026/06/11/tiny-desk-best-episodes-juvenile-mannie-fresh-joe-rick-ross-usher-alicia-keys-scarface-erykah-badu-tank-lizzo-swv-isley-brothers/
+Maxwell	probable		A	https://blackamericaweb.com/2026/06/11/tiny-desk-best-episodes-juvenile-mannie-fresh-joe-rick-ross-usher-alicia-keys-scarface-erykah-badu-tank-lizzo-swv-isley-brothers/
+Usher	probable		A	https://blackamericaweb.com/2026/06/11/tiny-desk-best-episodes-juvenile-mannie-fresh-joe-rick-ross-usher-alicia-keys-scarface-erykah-badu-tank-lizzo-swv-isley-brothers/
+Babyface	probable	guitar	A	https://blackamericaweb.com/2026/06/11/tiny-desk-best-episodes-juvenile-mannie-fresh-joe-rick-ross-usher-alicia-keys-scarface-erykah-badu-tank-lizzo-swv-isley-brothers/
+Gary Clark Jr	confirmed	guitar	B	https://xpn.org/gary-clark-jr-tiny-desk/
+Tedeschi Trucks Band	probable	guitar, brass	B	https://npr.org/2016/03/24/471725403/tedeschi-trucks-band-tiny-desk-concert
+Buddy Guy	probable	guitar	B	https://www.npr.org/2026/02/27/g-s1-110938/buddy-guy-tiny-desk-concert
+Mdou Moctar	probable	guitar	B	https://www.npr.org/2024/09/09/g-s1-21285/mdou-moctar-tiny-desk-concert
+Billy Strings	probable	guitar	B	https://www.npr.org/2025/12/10/g-s1-97418/billy-strings-tiny-desk-concert
+Thundercat	confirmed	bass	C	https://www.nhpr.org/2017-10-18/thundercat-tiny-desk-concert
+Kassa Overall	confirmed	drums	C	https://www.opb.org/article/2023/04/06/kassa-overall-tiny-desk-concert
+Christian McBride	confirmed	bass, drums	C	https://www.opb.org/article/2023/08/31/christian-mcbrides-new-jawn-tiny-desk-concert/
+Igmar Thomas	confirmed	trumpet	C	https://opb.org/article/2025/02/27/igmar-thomas-revive-big-band-tiny-desk-concert
+Kokoroko	probable	brass	C	https://www.npr.org/2025/10/20/g-s1-81563/kokoroko-tiny-desk-concert
+Snarky Puppy	probable	sax, guitar	D	https://www.npr.org/2019/11/20/780508437/snarky-puppy-tiny-desk-concert
+Kamasi Washington	probable	sax	D	https://www.nhpr.org/2024-10-21/kamasi-washington-tiny-desk-concert
+Lakecia Benjamin	probable	sax	D	https://www.npr.org/2024/06/05/g-s1-1872/lakecia-benjamin-tiny-desk-concert
+Braxton Cook	confirmed	piano	D	https://www.opb.org/article/2025/02/04/braxton-cook-tiny-desk-concert/
+Nubya Garcia	probable	sax	D	https://www.npr.org/2025/04/09/g-s1-58061/nubya-garcia-tiny-desk-concert
+Kenny Garrett	probable	sax	D	https://www.npr.org/2023/05/02/1173021917/kenny-garrett-and-sounds-from-the-ancestors-tiny-desk-concert
+Gary Bartz	probable	sax	D	https://www.npr.org/2024/05/13/1250054477/tiny-desk-concert-gary-bartz
+Immanuel Wilkins	probable	sax	D	https://www.npr.org/2026/02/24/g-s1-90082/immanuel-wilkins-tiny-desk-concert

@@ -46,7 +46,7 @@ def main() -> int:
 
     items = []
     for r in test:
-        raw = load_raw(feat_dir, r.video_filename, MODALITIES, ens.video_input, ens.window_s)
+        raw = load_raw(feat_dir, r.video_filename, MODALITIES, ens.video_input)
         ps, pi = ens.probabilities(r.video_filename, raw)
         # Annotated sequence (labels + raw features for the baseline), no model: no video processing.
         seq = make_sequence(r.video_filename, raw, [], None, r, ens.window_s)

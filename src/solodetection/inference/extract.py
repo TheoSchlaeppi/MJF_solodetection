@@ -31,7 +31,7 @@ def extract_new_video(video_path: Path, cache_dir: Path, cfg: dict, device: str 
         save_features(feature_file(cache_dir, AUDIO_DIRS["mert"], name), {"emb": ex.extract_file(video_path)},
                       {**ex.metadata(), "source": name})
 
-    needs_panns = "panns" in modalities or "panns_ctx" in modalities   # panns_ctx = probas PANNs
+    needs_panns = "panns" in modalities
     if needs_panns and not feature_file(cache_dir, AUDIO_DIRS["panns"], name).exists():
         from solodetection.features.audio.panns import PannsConfig, PannsExtractor
 

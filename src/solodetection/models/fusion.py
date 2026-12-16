@@ -2,9 +2,7 @@
 
     mert  (B,T,13,768) -> LayerMix -> Projection ─┐
     panns (B,T,2048)   -> Projection ─────────────┼─ concat -> BiGRU -> solo head        (B,T)    logit
-    video (B,T,38)     -> Projection ─────────────┤                  -> instrument head  (B,T,K)  logits
-    panns_ctx (B,T,21) -> Projection ─────────────┤   (contrast to the song + voice, no LayerNorm)
-    pos   (B,T,4)      -> Projection ─────────────┘   (position in the video, no LayerNorm)
+    video (B,T,38)     -> Projection ─────────────┘                  -> instrument head  (B,T,K)  logits
 
 The instrument head is only trained on solo windows: it answers "IF this is a solo, which instrument?".
 A missing modality (None) is replaced by zeros, as in Modality Dropout.
@@ -20,10 +18,7 @@ from .modality_dropout import modality_dropout
 from .projection import LayerMix, Projection
 from .temporal import TCN_DEFAULTS, build_temporal
 
-INPUT_DIMS = {"mert": 768, "panns": 2048, "video": 38, "panns_ctx": 21, "pos": 4}
-# Already scaled (z-scores, probabilities, positions in [0, 1]): no input LayerNorm. For pos
-# (4 values), a LayerNorm would erase the information by bringing each window to mean 0, variance 1.
-NO_INPUT_NORM = {"panns_ctx", "pos"}
+INPUT_DIMS = {"mert": 768, "panns": 2048, "video": 38}
 
 
 class SoloDetector(nn.Module):
@@ -37,7 +32,7 @@ class SoloDetector(nn.Module):
         self.proj_dim = proj_dim
         self.modality_p = modality_p
         self.mix = LayerMix(mert_layers, dims["mert"]) if "mert" in self.modalities else None
-        self.proj = nn.ModuleDict({m: Projection(dims[m], proj_dim, dropout, norm=m not in NO_INPUT_NORM)
+        self.proj = nn.ModuleDict({m: Projection(dims[m], proj_dim, dropout)
                                    for m in self.modalities})
         self.temporal_kind = temporal
         self.tcn_cfg = {k: v for k, v in (("tcn_channels", tcn_channels), ("tcn_kernel", tcn_kernel),

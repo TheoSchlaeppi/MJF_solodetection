@@ -6,7 +6,6 @@ data:
   features_dir: features
   video_features: video_v2   # subfolder of the 24 raw video features (corrected speeds)
   window_s: 0.5
-  song_norm: false   # true = MERT and PANNs standardized per video (scripts/train*.py --song-norm)
 
 audio:
   mert: true
@@ -22,8 +21,7 @@ video:
 
 model:
   temporal: bigru   # bigru | tcn (models/temporal.py) ; scripts/train.py --temporal tcn
-  modalities: [mert, panns, video, panns_ctx]   # ablations : scripts/train.py --modalities mert,panns,video
-  # panns_ctx = contrast to the song + voice (21 values, from the cached PANNs probs, no re-extraction)
+  modalities: [mert, panns, video]   # ablations: scripts/train.py --modalities mert,panns
   proj_dim: 64      # each modality projected to 64 values
   hidden: 64        # BiGRU: 64 per direction
   layers: 2         # BiGRU only
@@ -35,7 +33,6 @@ model:
 
 train:
   crop_s: 120          # random 2 min clips (a solo lasts ~1 min); validation on the whole video
-  start_crop_p: 0.0    # share of clips that start at the beginning of the video, to see intros (--start-crop-p)
   batch_size: 16
   steps_per_epoch: 50
   max_epochs: 150

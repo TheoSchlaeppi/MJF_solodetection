@@ -69,18 +69,12 @@ def main() -> int:
     p.add_argument("--name", default=None, help="run name (default: bigru_<modalities>)")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available()
                    else "mps" if torch.backends.mps.is_available() else "cpu", help="default: cuda, else mps (Mac), else cpu")
-    p.add_argument("--song-norm", action="store_true",
-                   help="MERT and PANNs standardized per video (default: data.song_norm from the config)")
     p.add_argument("--temporal", default=None, choices=TEMPORAL,
                    help="temporal model: bigru | tcn (default: model.temporal from the config). Prefix of the run name")
     p.add_argument("--max-epochs", type=int, default=None, help="overrides train.max_epochs (e.g. 2 to test)")
     p.add_argument("--seed", type=int, default=None,
                    help="seed: clip sampling, dropout AND initial model weights (default: train.seed from the "
                         "config, initial weights unchanged). Several seeds = measure the variance of a training run")
-    p.add_argument("--start-crop-p", type=float, default=None,
-                   help="share of training clips that start at the beginning of the video (default: "
-                        "train.start_crop_p from the config, 0). With the pos modality: learn that intros are "
-                        "not solos")
     args = p.parse_args()
 
     cfg = load_config(args.config)
@@ -89,9 +83,6 @@ def main() -> int:
         tcfg["max_epochs"] = args.max_epochs
     if args.seed is not None:
         tcfg["seed"] = args.seed
-    if args.start_crop_p is not None:
-        tcfg["start_crop_p"] = args.start_crop_p
-    start_p = float(tcfg.get("start_crop_p", 0.0))
     mods = args.modalities.split(",") if args.modalities else list(mcfg.get("modalities", MODALITIES))
     unknown = set(mods) - set(MODALITIES)
     if unknown:
@@ -99,10 +90,8 @@ def main() -> int:
     window_s = float(cfg["data"]["window_s"])
     video_input = cfg["data"].get("video_features", "video_v2")
     margin = float(tcfg.get("ignore_margin_s", 1.0))
-    song_norm = args.song_norm or bool(cfg["data"].get("song_norm", False))
     temporal = args.temporal or mcfg.get("temporal", "bigru")
-    run_dir = repo_path("outputs/runs") / (args.name or f"{temporal}_" + "_".join(mods) + ("_songnorm" if song_norm else "")
-                                           + (f"_start{round(100 * start_p)}" if start_p > 0 else "")
+    run_dir = repo_path("outputs/runs") / (args.name or f"{temporal}_" + "_".join(mods)
                                            + (f"_seed{args.seed}" if args.seed is not None else ""))
 
     recs = load_recordings(repo_path("annotations/solos_timecodes_split.csv"))
@@ -111,13 +100,12 @@ def main() -> int:
     feat_dir = features_root(cfg["data"]["features_dir"])
     (run_dir / PARAMS_FILE).unlink(missing_ok=True)   # settings from a previous training: no longer valid
 
-    print(f"Run {run_dir.name} | {temporal} | modalities {mods} | song_norm {song_norm} | clips at start {start_p:.0%} | "
-          f"folds {folds} | device {args.device}")
+    print(f"Run {run_dir.name} | {temporal} | modalities {mods} | folds {folds} | device {args.device}")
     print(f"Loading features of {len(dev)} dev videos from {feat_dir} ...")
     t0 = time.time()
     # All modalities are loaded, even those the model does not use: the zero-shot
     # baseline (PANNs + CLIP) is thus computed the same way for every run.
-    raw = {r.video_filename: load_raw(feat_dir, r.video_filename, MODALITIES, video_input, window_s) for r in dev}
+    raw = {r.video_filename: load_raw(feat_dir, r.video_filename, MODALITIES, video_input) for r in dev}
     names_in = video_feature_names(feat_dir, dev[0].video_filename, video_input)
     panns_labels = load_features(feature_file(feat_dir, "panns/Cnn14", dev[0].video_filename))[1]["labels"]
     print(f"  {time.time() - t0:.0f} s")
@@ -127,7 +115,7 @@ def main() -> int:
         print(f"\n=== Fold {fold} ===")
         splits = split_recordings(dev, fold)
         proc = fit_video_processor(raw, names_in, [r.video_filename for r in splits["train"]], window_s)
-        seqs = {s: [make_sequence(r.video_filename, raw[r.video_filename], mods, proc, r, window_s, margin, song_norm)
+        seqs = {s: [make_sequence(r.video_filename, raw[r.video_filename], mods, proc, r, window_s, margin)
                     for r in splits[s]] for s in ("train", "val")}
         print(f"  train {len(seqs['train'])} videos, val {len(seqs['val'])} videos")
 
@@ -152,7 +140,7 @@ def main() -> int:
 
         out = run_dir / f"fold{fold}"
         save_checkpoint(out / "model.pt", model, families=list(FAMILIES), window_s=window_s, fold=fold,
-                        video_input=video_input, song_norm=song_norm, video_processor=proc.state() if "video" in mods else None,
+                        video_input=video_input, video_processor=proc.state() if "video" in mods else None,
                         decode_params=params.to_dict(), train_info={k: v for k, v in info.items() if k != "history"})
         (out / "report.json").write_text(to_json(report), encoding="utf-8")
         (out / "history.json").write_text(to_json(info["history"]), encoding="utf-8")
@@ -168,8 +156,6 @@ def main() -> int:
         report = evaluate(oof, params, FAMILIES, window_s, panns_labels, names_in)
         report["folds"] = folds
         report["modalities"] = mods
-        report["song_norm"] = song_norm
-        report["start_crop_p"] = start_p
         (run_dir / "decode_params.json").write_text(to_json(params.to_dict()), encoding="utf-8")
         (run_dir / "cv_report.json").write_text(to_json(report), encoding="utf-8")
         print(f"  shared decoding parameters {params.to_dict()}")

@@ -19,9 +19,11 @@ Montreux Jazz Festival (1970–2020).
 12. [BiGRU model — solos + instrument](#bigru-model--solos--instrument) — training, decoding, semi-HMM, metrics, baselines
     - [Two scores: strict and with the intro/solo rule](#two-scores-strict-and-with-the-introsolo-rule)
     - [Error diagnosis](#error-diagnosis-scriptsdiagnose_errorspy)
+    - [Boundary accuracy](#boundary-accuracy-scriptsboundary_reportpy)
     - ["Boundaries" track (removed)](#boundaries-track-negative-code-removed)
     - [TCN track](#tcn-track-temporal-convolutions-instead-of-the-bigru)
     - [Removed experiments: Foote novelty, XGBoost judge, Demucs stems](#experiments-removed-from-the-code-foote-novelty-xgboost-judge-demucs-stems)
+    - [Tracks never merged: video_rel, song-centred audio, musician identity](#tracks-never-merged-video_rel-song-centred-audio-musician-identity)
 13. [Video ideas to discuss](#video-ideas-to-discuss)
 
 ## Overview
@@ -45,26 +47,31 @@ Main figure: **F1 of solos with the right instrument**, semi-HMM tuned on 4 fold
 fold"), 76 dev videos, 180 solos. **The same model retrained varies by ±0.02 to ±0.03** from one seed to another:
 a smaller difference is inconclusive. Details are in the sections below.
 
+Main only keeps the best model (BiGRU on `mert,panns,video`, semi-HMM decoding), the TCN (on par) and the two
+baselines. The code of every other experiment was removed; the "Where" column gives the commit that still has it
+(`git show <commit>:<file>`, or `git switch --detach <commit>` to rerun it).
+
 **Reference: BiGRU mert + panns + video, 3 seeds: 0.607 ± 0.017** (rules 0.546, window AP 0.833).
 
 | Experiment | Result | Verdict | Where |
 |---|---|---|---|
 | Logistic regression without a temporal model | 0.487 vs 0.585 for the BiGRU (old annotations) | reading time is useful | `train_baseline.py` |
 | Semi-HMM decoding instead of the rules | +0.03 to +0.05 on 2 trainings | **kept** (default decoding) | `inference/semi_hmm.py` |
-| `panns_ctx` modality (contrast to the song, voice) | 0.537 → 0.542 after re-decoding, below the base | not kept (option) | `--modalities ...,panns_ctx` |
-| Audio normalized per song (`--song-norm`) | 0.534 vs 0.585 | not kept (option) | `--song-norm` |
+| `panns_ctx` modality (contrast to the song, voice) | 0.537 → 0.542 after re-decoding, below the base | not kept, code removed | `bcb9e4e` |
+| Audio normalized per song (`--song-norm`) | 0.534 vs 0.585 | not kept, code removed | `bcb9e4e` |
 | Model chosen on AP instead of the loss | AP 0.790 → 0.816 but F1 0.585 → 0.535 | not kept | `train.select_on` |
-| Video removed at inference | without video: 0.635 → 0.585, drop in 5 folds out of 5 | video helps; two separate models: dropped | branch `bigru-songcenter` |
-| Intros: `pos` modality + 25 % of clips at the start, 3 seeds | 0.589 ± 0.004 (rules +0.02); intros taken 8.7 vs 8 on average | inconclusive (option) | `--modalities ...,pos --start-crop-p 0.25` |
+| Video removed at inference | without video: 0.635 → 0.585, drop in 5 folds out of 5 | video helps; two separate models: dropped | `4a0d398` |
+| Intros: `pos` modality + 25 % of clips at the start, 3 seeds | 0.589 ± 0.004 (rules +0.02); intros taken 8.7 vs 8 on average | inconclusive, code removed | `bcb9e4e` |
 | Intro/solo scoring rule (prediction at the start that touches no solo) | +0.02 (0.635 → 0.654) | **kept** as a 2nd score, next to the strict one | `evaluation/metrics.py` |
 | **TCN** instead of the BiGRU, 3 seeds | 0.590 ± 0.025 (rules 0.572 vs 0.546), not more stable | on par, **kept as an option** | `--temporal tcn` |
 | XGBoost judge: scoring whole candidate solos (see below) | 0.601 (BiGRU output) and 0.552 (+ features) vs 0.633 for the semi-HMM | negative, **code removed** | — |
 | 50 MJF videos from YouTube (29 without a solo) added to train, 1 seed | 0.599 = base with the same seed (rules 0.548 → 0.626) | to confirm on 2 more seeds | `train` split of the CSV |
 | Boundaries: center of short gaps kept + ×3 weight near solos (`--gap-weight`) | 0.581 → 0.578, merged solos 36 → 41, 1 seed | negative, **code removed** | — |
 | Foote novelty as a chaining bonus in the semi-HMM (see below) | no gain over 4 runs (95 % CI around 0) | negative, **code removed** | — |
-| `video_rel` modality (instrument on screen, relative), 3 seeds | 0.599 vs 0.602, less stable | negative, not in main | branch `bigru-video-rel` |
-| Audio + deviation from the song (`mert_c`, `panns_c`) | linear probe AP 0.711 → 0.733, never trained with the BiGRU | not tested, not in main | branch `bigru-songcenter` |
-| Musician identity (`pid`, ArcFace + DINOv2) and boundary head | F1 0.574 → 0.545; 0 same-instrument pairs separated out of 15 | negative, not in main | branch `bigru-boundary` |
+| `video_rel` modality (instrument on screen, relative), 3 seeds | 0.599 vs 0.602, less stable | negative, never merged | `685ce85` |
+| Audio + deviation from the song (`mert_c`, `panns_c`) | linear probe AP 0.711 → 0.733, never trained with the BiGRU | not tested, never merged | `4a0d398` |
+| Musician identity (`pid`, ArcFace + DINOv2) and boundary head | F1 0.574 → 0.545; 0 same-instrument pairs separated out of 15 | negative, never merged | `77a5eec` |
+| Boundary accuracy at ± 3 s, JSD method (evaluation, not a model change) | starts 0.43 F1, ends 0.40; 40 % of annotated starts within ± 3 s | measurement **kept** | `boundary_report.py` |
 | Demucs stem levels as a `stems` modality (see below) | 0.555 vs 0.491 and 0.601 without (2 trainings) | inconclusive, **code removed** | — |
 
 **Remaining errors of the best model** (`diagnose_errors.py`): boundaries first (29 solos merged with a
@@ -131,6 +138,18 @@ only (76 videos, 176 solos). `solos_timecodes.csv` keeps the original annotation
   of the file), Michael White Quartet (start and end of the solos impossible to decide by ear).
 
 The scores in this README predate these fixes, unless stated otherwise.
+
+**Tiny Desk concerts (in preparation, no result yet).** The model misses short solos inside songs (soul, R&B,
+funk, pop). NPR Music Tiny Desk concerts are full of them, so `scripts/tinydesk_candidates.py` lists the channel's
+videos (titles and durations only, no download), keeps the concerts filmed at the NPR office whose artist plays a
+style with solos (MusicBrainz tags), and puts first the 47 concerts known for their solos
+(`annotations/tinydesk_known.tsv`, found by web search, each with a source). They would go to **training only**:
+validation and test stay Montreux. Downloading needs the supervisor's agreement (platform terms, NPR rights).
+
+```powershell
+.venv\python.exe scripts/tinydesk_candidates.py            # writes outputs/tinydesk/candidates.tsv, kept_ids.txt
+.venv\python.exe scripts/tinydesk_candidates.py --offline  # without MusicBrainz requests (cache only)
+```
 
 `configs/default.yaml → split.val_fold` chooses the validation fold (`null` = all of dev in train).
 
@@ -305,21 +324,23 @@ scripts/
   train.py            BiGRU / TCN, 1 fold or 5 folds        train_baseline.py   logistic regression
   retune.py           re-choose the rule decoding           eval_semihmm.py     tune + score the semi-HMM
   diagnose_errors.py  one cause per solo                    compare_runs.py     compare groups of seeds
+  boundary_report.py  start / end accuracy (JSD method)     tinydesk_candidates.py  Tiny Desk concerts to annotate
   predict.py          solos of a new video                  evaluate.py         test set (once, at the end)
   plot_results.py     result figures                        make_splits.ps1     original split (do not rerun)
 src/solodetection/
-  data/               annotations, splits, dataset (sequences for the model), instruments (7 families), labels
+  data/               annotations, splits, dataset (sequences for the model), instruments (7 families), labels,
+                      tinydesk_candidates
   features/
     windowing.py      0.5 s grid      store.py   .npz read/write
-    audio/            io (ffmpeg), MERT, PANNs, context (panns_ctx)
+    audio/            io (ffmpeg), MERT, PANNs
     video/            pose_tracking, framing, kinematics, instruments, video_features, processing
   models/             projection, modality_dropout, temporal (BiGRU / TCN), fusion (SoloDetector, 2 heads)
   training/           training loop, checkpoints
   inference/          rule decoding (postprocess), semi_hmm, ensemble of the folds (predictor), extraction for a new video
-  evaluation/         metrics (windows, segments, instrument, intro/solo rule), report
+  evaluation/         metrics (windows, segments, instrument, intro/solo rule), boundaries, report
   baselines/          zero-shot instrument (PANNs + CLIP), logistic regression without a temporal model
   utils/              paths ($MJF_DATA_ROOT), config
-annotations/          solos_timecodes.csv (original), solos_timecodes_split.csv (split + hand fixes)
+annotations/          solos_timecodes.csv (original), solos_timecodes_split.csv (split + hand fixes), tinydesk_known.tsv
 tests/                tests on synthetic data
 ```
 
@@ -403,8 +424,8 @@ or the name of a dataset video, and writes `outputs/predictions/<video>.json` / 
 | BiGRU | 2 layers, 64 per direction, "packed" sequences | sees before and after each instant; padding does not distort the backward direction. Alternative: TCN, `--temporal tcn` (see "TCN track" below) |
 | 2 heads | p(solo) per window + p(instrument) per window | the instrument head only learns on solo windows: "if it is a solo, which one?" |
 
-**`panns_ctx` modality** (`features/audio/context.py`, 21 values, computed at load time from the cached PANNs
-probs, no re-extraction): added after analyzing the errors of the 1st run. The missed solos were almost
+**`panns_ctx` modality (not kept, code removed: `features/audio/context.py` in `bcb9e4e`)**: 21 values computed at load
+time from the cached PANNs probs, no re-extraction. Added after analyzing the errors of the 1st run. The missed solos were almost
 always the same (67 in common between two runs, 36 expected by chance), and the false positives were often
 sung passages. It gives the model:
 - the **contrast to the song**: each instrument family compared with its usual level over the whole video
@@ -412,7 +433,8 @@ sung passages. It gives the model:
   stands out the most, smoothed over 16 s, has a solo / non-solo AUC of **0.765** on its own;
 - the **voice**: PANNs probabilities of singing and speech. "Singing" alone has an AUC of **0.78** (inverted).
 
-No input LayerNorm for this modality (values already scaled). Ablation: `--modalities mert,panns,video`.
+Strong on its own, but the BiGRU did not gain from it (0.537 → 0.542 after re-decoding vs 0.585 for the base): it
+already reads most of this from the PANNs embedding over 2 min.
 
 **Instrument**: 7 families (`data/instruments.py`): guitar, saxophone, keyboards (piano, synth, organ), brass,
 bass (including double bass), drums (including percussion), other (flute, violin, clarinet, harmonica). With 4 flutes or
@@ -491,24 +513,16 @@ MERT = mean of the 13 layers. Two variants:
 The comparison with the BiGRU (`cv_report.json`) tells what reading time brings. If the `ctx16` variant
 catches up with the BiGRU, it is the context that matters, not the recurrent architecture.
 
-**Audio normalization per song** (option `--song-norm` of `train.py` and `train_baseline.py`, or
-`data.song_norm: true`): MERT and PANNs are standardized on each video (mean and standard deviation over the whole
+**Audio normalization per song** (not kept, code removed: option `--song-norm`, last in `bcb9e4e`): MERT and PANNs are standardized on each video (mean and standard deviation over the whole
 video, per dimension). Only what changes relative to the rest of the song remains, and recording differences
 between concerts (1974 vs 2019) disappear. No re-extraction, and applicable to a new video.
-The option is saved in the model and reapplied by `predict.py` / `evaluate.py`. Runs get the
-`_songnorm` suffix. Suggested order: baseline first (a few minutes), BiGRU next if it improves.
 **Result (CV)**: worse than the base, F1 with instrument 0.534 vs 0.585. False positives go from 34
 to 55 and fragments from 26 to 46. The model learns faster and overfits earlier (best epochs 2 to 4
 vs 5 to 13). Recent recordings (2010-2029) improve (35 → 43 solos out of 66), but old ones
 (1970-1989) regress (22 → 18 out of 43). Bringing each dimension to unit variance in an old, low-contrast
 recording amplifies its small variations (noise, audience), which the model takes for solos.
 
-```powershell
-.venv\Scripts\python.exe scripts/train_baseline.py --folds all --modalities mert,panns,video --song-norm
-.venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns,video --song-norm
-```
-
-**Intros taken for solos** (branch `bigru-introduction`, script `intro_report.py` since removed). Reference run
+**Intros taken for solos** (script `intro_report.py`, removed since, in commit `f6f0563`). Reference run
 `bigru_mert_panns_video`, semi-HMM fold by fold, corrected annotations (76 videos, 180 solos): 111 found,
 43 false positives, 69 missed, F1 with instrument 0.635. "Start" = the first 15 seconds of the video.
 - **10 of the 43 false positives are intros**: no annotated solo there, 8 out of 10 last 18 to 35 s
@@ -526,14 +540,14 @@ a duration specific to these solos, ~100 s vs 52 s). Result: 43 → 42 false pos
 gives p(solo) ≈ 0.87 on these intros: ~30 score points for "solo" vs ~2 for the start of the video. Decoding
 cannot correct a network that sure of itself without a forced rule (removing solos shorter than ~40 s at the start: 43 → 37).
 
-**Model track, tested (inconclusive, see the summary at the top)**:
+**Model track, tested (inconclusive, see the summary at the top; code removed, last in `bcb9e4e`)**:
 - **`pos`** modality (`--modalities ...,pos`): 4 values per window, distance to the start and to the
   end of the video over 30 s and 120 s, computed on the whole video (also correct within a clip);
 - **clips that start at the beginning** (`train.start_crop_p`, `--start-crop-p`): 25 % of training clips
   start at 0:00, so that the model sees intros. 0 = same draws as before.
 
-**Comparison done: 3 seeds, same seeds on both sides** (base vs `pos` + 25 % of clips at the start; the launchers have
-since been removed). To redo it by hand:
+**Comparison done: 3 seeds, same seeds on both sides** (base vs `pos` + 25 % of clips at the start). To redo it,
+from commit `bcb9e4e` (`git switch --detach bcb9e4e`):
 
 ```powershell
 .venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns,video --seed 1
@@ -543,9 +557,8 @@ since been removed). To redo it by hand:
 Result: `outputs/logs/intro_compare.log`. `train.py` uses `cuda` by default, otherwise `mps` (Apple
 Silicon Mac GPU), otherwise the CPU.
 
-To be judged on the number of **intros taken** (10 for the reference) and **start solos found** (14 out of 18), then
-on the mean F1: a difference smaller than the standard deviations is inconclusive. The `pos` modality is
-opt-in: the config's `model.modalities` does not change.
+Judged on the number of **intros taken** (10 for the reference) and **start solos found** (14 out of 18), then
+on the mean F1: 0.589 ± 0.004, intros taken 8.7 vs 8 on average, within the noise.
 
 ### Two scores: strict and with the intro/solo rule
 
@@ -636,11 +649,45 @@ rule), 9 isolated (p(solo) 0.52 to 0.83: maybe unannotated solos, to listen to).
   out of 7 (short bass taken for the sax in Sade, synth taken for a guitar in Deep Purple, clarinet for
   brass...): cutting at a predicted instrument change would recover almost nothing.
 
+### Boundary accuracy (`scripts/boundary_report.py`)
+
+The segment F1 (IoU >= 0.5) mixes "solo missed" and "solo found but badly cut". Following the Jazz Structure Dataset
+(Balke et al., TISMIR 2022), starts and ends are also scored **on their own**: a predicted start (end) is right if it
+falls within ± tolerance of an annotated start (end), with one-to-one matching, closest first
+(`evaluation/boundaries.py`). Rereads the out-of-fold predictions and `semihmm_report.json` (run `eval_semihmm.py`
+first); writes `<run>/boundary_report.json`.
+
+```powershell
+.venv\python.exe scripts/boundary_report.py --run outputs/runs/bigru_mert_panns_video
+```
+
+Best model (`bigru_mert_panns_video`, semi-HMM fold by fold, 76 videos, 180 solos, F1 inst 0.635):
+
+| Precision / recall / F1 | ± 0.5 s | ± 3 s | ± 5 s |
+|---|---|---|---|
+| starts | 0.16 / 0.13 / 0.14 | 0.47 / 0.40 / 0.43 | 0.53 / 0.45 / 0.49 |
+| ends | 0.10 / 0.08 / 0.09 | 0.43 / 0.37 / 0.40 | 0.51 / 0.44 / 0.47 |
+
+| Each annotated boundary vs the closest prediction (right = ± 3 s) | right | early | late | nothing within ± 30 s |
+|---|---|---|---|---|
+| starts (180) | 72 (40 %) | 27 (15 %) | 25 (14 %) | 56 |
+| ends (180) | 66 (37 %) | 27 (15 %) | 28 (16 %) | 59 |
+| starts of found solos only (111) | 65 (59 %) | 26 (23 %) | 20 (18 %) | 0 |
+| ends of found solos only (111) | 61 (55 %) | 28 (25 %) | 22 (20 %) | 0 |
+
+- **No systematic delay**: early and late are balanced and the signed median is 0 s (absolute median 2 s for starts,
+  3 s for ends). The director's 1-3 s delay is compensated by the bidirectional model.
+- **Missing boundaries dominate**: about a third of the annotated boundaries have no prediction within 30 s (missed
+  or merged solos), which matches the error diagnosis above.
+- ± 0.5 s is the size of a window and the annotations are approximate (the loss ignores ± 1 s around them): this
+  column says little. The 13 solos annotated at 0:00 have a "free" start (62 % right); they are counted apart in the
+  JSON.
+
 ### "Boundaries" track: negative, code removed
 
 Keep in the loss the center of short gaps between two solos and weight ×3 the non-solo windows within 10 s
-of a solo (`--gap-weight`, branch `bigru-frontieres`). Seed 1: semi-HMM F1 inst 0.581 → 0.578, merged solos
-36 → 41 (the goal was to reduce them). The code was removed from main; it remains on the branch.
+of a solo (`--gap-weight`). Seed 1: semi-HMM F1 inst 0.581 → 0.578, merged solos 36 → 41 (the goal was to reduce
+them). The code was removed from main; it is in commit `06853b2`.
 
 **Note**: validation figures are a bit optimistic (the threshold and early stopping are chosen on
 validation). The honest figure is the test one, to be computed only once, when all choices are made.
@@ -671,7 +718,7 @@ context is fixed in advance instead of being learned.
 | Padding | reset to zero before each block | a padded clip in a batch gives the same result as alone (tested) |
 
 Old checkpoints (without a `temporal` key) reload as a BiGRU. The run name starts with `tcn_` instead of
-`bigru_`. `--seed` and `scripts/compare_runs.py` are taken as is from the `bigru-songcenter` branch.
+`bigru_`. `--seed` and `scripts/compare_runs.py` come from the song-centred audio track (commit `4491b66`).
 
 **Comparison done**: 3 seeds per model, same modalities. Measured duration on CPU: ~26 s per epoch for the
 TCN, ~50 s for the BiGRU. To redo it (the launcher was removed):
@@ -721,7 +768,95 @@ modality of 25 values: share of each stem in the mix, its deviation from its usu
 smoothed over 16 s), each stem against all the others (16 s), and the mix volume against the song median. No train
 statistics, so nothing leaks between folds. Result (5-fold CV, semi-HMM, F1 with instrument): **0.555** with stems,
 vs **0.491** and **0.601** for two trainings of the same model without them: the spread between trainings is larger
-than the effect. The `bigru-stems` branch was never pushed and has been deleted: the code is not kept.
+than the effect. The stems branch was never pushed and has been deleted: the code is not kept.
+
+### Tracks never merged: video_rel, song-centred audio, musician identity
+
+These three tracks lived on their own branches and were never merged into main; the branches were then deleted. Their
+code is still in the git history, at the commit given for each.
+
+**`video_rel` modality: negative** (commit `685ce85`). *Finding* (`scripts/diagnose_video.py`, raw video features of
+the 76 dev videos, no training): at Montreux, the director shows the soloist. During a solo, the most likely
+instrument family of the main person (CLIP) is the soloist's in 83 % of solos; the soloist's family is more visible
+during the solo than outside in 88 % (mean p 0.46 vs 0.23), and clearly more (+0.1) than in the 30 s just before in
+71 %. This holds for 14 of the 18 solos the model does not hear at all. Shot changes, on the other hand, say nothing
+about boundaries (≈ 11 cuts per minute; a cut within ± 2 s of a solo start: 52 %, by chance 58 %).
+*Hypothesis*: the model gets the on-screen instrument as an **absolute** value, which says nothing when the
+guitarist is the leader and always on screen; the useful signal is **relative**.
+*Change*: a `video_rel` modality (12 values per window): for each of the 6 families seen on screen, the deviation from
+the video mean and the rise over the previous 30 s (instrument smoothed over ± 2 s), computed from the 24 cached
+video features.
+
+| Mean over 3 seeds (same seeds, same Mac) | base | video_rel | gap |
+|---|---|---|---|
+| F1 inst, semi-HMM fold by fold | 0.602 ± 0.019 | 0.599 ± 0.035 | −0.003 |
+| F1 inst, rules | 0.574 ± 0.014 | 0.537 ± 0.035 | −0.036 |
+| Window AP | 0.862 | 0.859 | −0.003 |
+| Solos found (right instrument) | 104.7 | 100.7 | −4.0 |
+| Solos not heard (the goal) | 15.3 | 17.7 | +2.3 |
+| False alarms | 58.3 | 52.0 | −6.3 |
+
+Why it does not help, although the camera does show the soloist: the model needs the reverse implication ("an
+instrumentalist put forward ⇒ solo"), which is often false (riff, break, theme played together); `video_rel` alone
+predicts solo windows with an AP of 0.51 for 0.40 by chance (linear probe on MERT + PANNs: 0.74). The BiGRU already
+gets the on-screen instrument and reads 2 min both ways, so it can compute the rise itself. The targeted cases
+(≈ 15 solos not heard out of 180, all different styles) are too few to learn when to trust the image over the audio:
+even finding them all would gain ≈ 0.04 F1, against a 0.02-0.035 spread between seeds.
+
+**Song-centred audio and modality removed at inference** (commit `4a0d398`).
+- *`mert_c`, `panns_c` (not tested with the BiGRU)*: MERT and PANNs with the video mean removed, **added** next to the
+  raw audio (unlike `--song-norm`, which replaced it and divided by the standard deviation). The model would see the
+  sound as it is AND what changes relative to the rest of the song. An out-of-fold linear probe improves on all 4
+  periods, 1970s included: window AP 0.711 → 0.733 (MERT) and 0.654 → 0.700 (PANNs). Cost: ~180,000 more parameters.
+  Never trained with the BiGRU on several seeds.
+- *Modality zeroed at inference (done)*, `scripts/eval_drop_modality.py`: should audio and video be two separate
+  models, in case the audio "drowns" the video in the joint model? Test without retraining: the 5 models of
+  `bigru_mert_panns_video` recompute their validation predictions with one modality set to zero (what Modality
+  Dropout already does in training), then the semi-HMM cuts the solos (76 videos, corrected annotations; 40 % of
+  windows are solos, so chance AP = 0.40):
+
+| The model sees | Window AP | F1 inst | Solos found / predicted (180) | Right instrument (annotated solos) |
+|---|---|---|---|---|
+| everything | 0.868 | **0.635** | 111 / 154 | 88 % |
+| everything but the video | 0.861 | **0.585** | 105 / 162 | 87 % |
+| the video only | 0.659 | 0.311 | 60 / 154 | 77 % |
+
+  The joint model already uses the video: without it, F1 drops by 0.05, in all 5 folds (rules: 0.599 → 0.523). The
+  video mostly removes false solos (precision 0.72 → 0.65), which barely shows on the window AP (−0.007). The video
+  alone has a real signal (AP 0.66, instrument right 77 %, probably thanks to CLIP). Two separate models were
+  therefore dropped: the most a separate video model could add is capped by the video's total contribution (~0.05),
+  the same order as the gap between two seeds. Limits: one training only; not an ablation (a model trained without
+  video might compensate better).
+
+**Musician identity (`pid`) and boundary head: negative** (commit `77a5eec`). *Target*: two consecutive solos **of
+the same instrument** (guitar then guitar, gap <= 20 s; 15 pairs in dev), which audio cannot separate and cutting at
+an instrument change cannot either. Idea: recognize **who** is on screen across shot changes (ByteTrack only follows
+a person within a shot).
+- A CLIP pilot (generic embedding of the main person) separated shots, lighting and set, not people: dropped.
+- `pid` modality: for the main person, every 0.5 s, a **face** vector (InsightFace `buffalo_l`, ArcFace, 512 values,
+  when a face is visible: 68 % of images, median per video) and a **body** vector (DINOv2 `facebook/dinov2-base`, 768
+  values). Faces are clustered into identities over the whole video (similarity >= 0.4); an image without a face goes
+  to the identity whose body is closest (>= 0.5). The model gets 7 summary values per window (known identity, its
+  share of the screen, `pid_switch`: is the identity that dominated the 10 s before still there in the 10 s after?,
+  face and body novelty, continuous presence before / after).
+- An optional **boundary head**: a third output, p(boundary between two solos), used by decoding to cut a zone.
+- *Diagnostic*: the majority identity changes in 39/43 (91 %) chains of different instruments, but also in the middle
+  of 36/106 (34 %) solos (same musician, the camera switches target) and in 8/15 same-instrument pairs: identity is
+  well recognized, but it follows the editing as much as the soloist.
+
+| Run (CV, 79 videos, same Mac) | F1 solos | F1 inst | Window AP | Start / end error | Same-instrument pairs separated |
+|---|---|---|---|---|---|
+| `mert,panns,video` (Mac reference) | **0.597** | **0.574** | 0.773 | 3.5 / 5.0 s | 0/15 (11 merged) |
+| + `pid` | 0.579 | 0.545 | **0.784** | **3.0 / 3.5 s** | 0/15 (8 merged) |
+| + boundary head | 0.564 | 0.547 | 0.759 | 3.5 / 4.0 s | 0/15 (10 merged) |
+| + `pid` + boundary head | 0.573 | 0.527 | 0.768 | 3.0 / 6.0 s | 0/15 (10 merged) |
+
+`pid` slightly helps the AP, the boundaries and the instrument, but not the solo F1 (gaps within run-to-run noise).
+With the boundary head, the decoding grid **never** chooses to cut: at the pair junctions p(boundary) is no higher than
+in the middle of solos (~12 training pairs per fold is too few). Cutting on `pid_switch` at decoding, without
+retraining, does not work either: forced at 0.9, 5/15 pairs are separated but 102/171 true solos are cut in two
+(F1 0.23). Same-instrument chained solos remain a known limit: more annotated examples, or an audio transition
+signal, would be needed.
 
 ## Video ideas to discuss
 

@@ -218,62 +218,6 @@ def test_selection_on_loss_still_available():
     assert info["best_score"] == -min(h["val_loss"] for h in hist)
 
 
-def test_audio_context_relative_to_song():
-    from solodetection.baselines.zero_shot import AUDIOSET_CLASSES
-    from solodetection.features.audio.context import N_FEATURES, NAMES, VOICE, audio_context
-
-    labels = [c for fam in FAMILIES for c in AUDIOSET_CLASSES[fam]] + list(VOICE) + ["Music"]
-    T = 200
-    probs = np.full((T, len(labels)), 0.1)
-    probs[:, labels.index("Piano")] = 0.8                 # loud piano the whole song
-    probs[80:120, labels.index("Saxophone")] = 0.6        # the sax rises during the solo
-    probs[:80, labels.index("Singing")] = 0.9             # singing at the start only
-    X = audio_context(probs, labels)
-    assert X.shape == (T, N_FEATURES) and len(NAMES) == N_FEATURES == 21 and X.dtype == np.float32
-    col = NAMES.index
-    assert X[100, col("rel_saxophone")] > 1.5 and X[10, col("rel_saxophone")] < 0   # active 20 % of the time: z = 2
-    assert abs(X[100, col("rel_claviers")]) < 1e-6        # constant over the song: z = 0, not "loud"
-    assert X[10, col("voice_singing")] == np.float32(0.9) and X[100, col("rel_singing")] < 0
-
-
-def test_model_with_context_modality_has_no_input_layernorm():
-    m = SoloDetector(["panns", "panns_ctx"], len(FAMILIES), input_dims={"panns": 6}, proj_dim=8, hidden=8)
-    assert isinstance(m.proj["panns_ctx"].net[0], torch.nn.Identity)
-    assert isinstance(m.proj["panns"].net[0], torch.nn.LayerNorm)
-    assert m.config()["input_dims"]["panns_ctx"] == 21
-    x = {"panns": torch.randn(2, 30, 6), "panns_ctx": torch.randn(2, 30, 21)}
-    solo, inst = m(x, torch.tensor([30, 20]))
-    assert solo.shape == (2, 30) and inst.shape == (2, 30, len(FAMILIES))
-
-
-def test_position_features_and_pos_modality():
-    from solodetection.data.dataset import make_sequence, position_features, sample_batch
-
-    p = position_features(600, 0.5)                      # 300 s video
-    assert p.shape == (600, 4) and p.dtype == np.float32
-    assert p[0, 0] == np.float32(0.25 / 30) and p[0, 1] == 1.0     # start: far from the end
-    assert p[-1, 1] == np.float32(0.25 / 30) and p[-1, 0] == 1.0   # end: far from the start
-    assert p[119, 0] == 1.0                                         # 59.75 s > 30 s: saturated
-    assert np.isclose(p[119, 2], 59.75 / 120)                      # 120 s horizon: not saturated yet
-    assert position_features(0).shape == (0, 4)
-
-    rng = np.random.default_rng(0)
-    raw = {"panns": rng.standard_normal((50, 6)).astype(np.float32),
-           "panns_probs": rng.random((48, 5)).astype(np.float32)}  # 2 fewer windows: cut to 48
-    s = make_sequence("v", raw, ["panns", "pos"], None, rec([(5.0, 10.0, "piano")]))
-    assert list(s.feats) == ["panns", "pos"] and len(s) == 48
-    assert np.array_equal(s.feats["pos"], position_features(48))
-    # a clip keeps its position in the WHOLE video (not "clip start = video start")
-    b = sample_batch([s], 4, crop=10, rng=np.random.default_rng(3))
-    first = b["feats"]["pos"][:, 0, 0]
-    assert (first > 0.25 / 30).any()
-
-    m = SoloDetector(["panns", "pos"], len(FAMILIES), input_dims={"panns": 6}, proj_dim=8, hidden=8)
-    assert isinstance(m.proj["pos"].net[0], torch.nn.Identity) and m.config()["input_dims"]["pos"] == 4
-    solo, inst = m({"panns": torch.randn(2, 30, 6), "pos": torch.rand(2, 30, 4)}, torch.tensor([30, 20]))
-    assert solo.shape == (2, 30)
-
-
 def test_gt_segments_and_full_batch():
     r = rec([(30.0, 40.0, "piano"), (5.0, 10.0, "saxophone")])
     assert gt_segments(r) == [(5.0, 10.0, 1), (30.0, 40.0, 2)]
@@ -305,42 +249,3 @@ def test_logistic_baseline_learns_solo_and_instrument():
             assert average_precision(ps, s.y) > 0.9
             assert (pi[s.inst >= 0].mean(0).argmax()) == s.inst[100]
             assert pi[:, 2:].max() == 0                          # families missing from train: 0
-
-
-def test_song_norm_centers_audio_per_video_only():
-    from solodetection.data.dataset import make_sequence, song_normalize
-
-    rng = np.random.default_rng(1)
-    T = 50
-    raw = {"mert": (5 + 3 * rng.standard_normal((T, 13, 4))).astype(np.float16),
-           "panns": (2 + rng.standard_normal((T, 6))).astype(np.float32),
-           "panns_ctx": rng.standard_normal((T, 21)).astype(np.float32)}
-    x = song_normalize(raw["panns"])
-    assert x.dtype == np.float32 and np.allclose(x.mean(0), 0, atol=1e-5) and np.allclose(x.std(0), 1, atol=1e-2)
-    assert song_normalize(raw["mert"]).dtype == np.float16
-    assert np.allclose(song_normalize(np.ones((T, 3), np.float32)), 0)           # constant dimension: no NaN
-    s = make_sequence("v", raw, ["mert", "panns", "panns_ctx"], None, song_norm=True)
-    assert abs(float(s.feats["mert"].astype(np.float32).mean())) < 1e-2
-    assert np.array_equal(s.feats["panns_ctx"], raw["panns_ctx"])               # already relative: unchanged
-    s0 = make_sequence("v", raw, ["panns"], None)
-    assert np.array_equal(s0.feats["panns"], raw["panns"])                       # default: unchanged
-
-
-def test_start_crops():
-    from solodetection.data.dataset import make_sequence, sample_batch
-
-    rng = np.random.default_rng(0)
-    s = make_sequence("v", {"panns": rng.standard_normal((400, 6)).astype(np.float32)}, ["panns", "pos"], None,
-                      rec([(5.0, 10.0, "piano")]))
-    starts = lambda b: b["feats"]["pos"][:, 0, 0]                    # 1st window of each clip
-    first = np.float32(0.25 / 30)
-    b0 = sample_batch([s], 200, crop=20, rng=np.random.default_rng(1))
-    assert (starts(b0) == first).mean() < 0.05                      # uniform sampling: almost never at the start
-    b1 = sample_batch([s], 200, crop=20, rng=np.random.default_rng(1), start_p=0.5)
-    assert 0.35 < (starts(b1) == first).mean() < 0.65
-    assert (sample_batch([s], 8, crop=20, rng=np.random.default_rng(1), start_p=1.0)["feats"]["pos"][:, 0, 0]
-            == first).all()
-    # start_p = 0: exactly the same clips as before the option
-    old = sample_batch([s], 8, crop=20, rng=np.random.default_rng(5))
-    new = sample_batch([s], 8, crop=20, rng=np.random.default_rng(5), start_p=0.0)
-    assert np.array_equal(old["feats"]["pos"], new["feats"]["pos"])

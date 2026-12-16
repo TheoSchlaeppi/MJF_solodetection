@@ -59,7 +59,7 @@ def main() -> int:
     else:
         raise SystemExit(f"Not found: neither a file nor a video in the feature cache: {args.video}")
 
-    raw = load_raw(cache, name, ens.modalities, ens.video_input, ens.window_s)
+    raw = load_raw(cache, name, ens.modalities, ens.video_input)
     p_solo, p_inst = ens.probabilities(name, raw)
     segs = ens.segments(p_solo, p_inst)
 

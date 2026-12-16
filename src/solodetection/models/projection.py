@@ -28,15 +28,11 @@ class LayerMix(nn.Module):
 
 
 class Projection(nn.Module):
-    """LayerNorm -> Dropout -> Linear -> GELU: each modality brought down to `out_dim` values.
+    """LayerNorm -> Dropout -> Linear -> GELU: each modality brought down to `out_dim` values."""
 
-    `norm=False`: no LayerNorm, for a small vector already at the right scale (z-scores, probabilities),
-    where normalizing each window would erase its absolute level.
-    """
-
-    def __init__(self, in_dim: int, out_dim: int, dropout: float = 0.2, norm: bool = True):
+    def __init__(self, in_dim: int, out_dim: int, dropout: float = 0.2):
         super().__init__()
-        self.net = nn.Sequential(nn.LayerNorm(in_dim) if norm else nn.Identity(), nn.Dropout(dropout),
+        self.net = nn.Sequential(nn.LayerNorm(in_dim), nn.Dropout(dropout),
                                  nn.Linear(in_dim, out_dim), nn.GELU())
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
