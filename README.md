@@ -6,6 +6,8 @@ Montreux Jazz Festival (1970–2020).
 **Best result**: BiGRU on MERT + PANNs + video features, semi-HMM decoding: **F1 of solos with the right instrument
 0.635** (window AP 0.868), cross-validation on the 76 dev videos (180 solos), decoding tuned on 4 folds and evaluated
 on the 5th. Retrained with three other seeds, the same model averages 0.607 ± 0.017.
+**On the held-out test set** (20 videos, 35 solos, evaluated once at the end): **F1 with the right instrument 0.590**
+(window AP 0.880), see [Test set](#test-set-scriptsevaluatepy-run-once).
 
 **Data access**: the Montreux Jazz Festival videos are copyrighted and are not distributed with this repository. To
 obtain them, contact EPFL's [Cultural Heritage & Innovation Center](https://www.epfl.ch/research/domains/centre-innovation-patrimoines-culturels/),
@@ -29,6 +31,7 @@ recordings annotated with their structure, solos and solo instruments. Our bound
 10. [Known limitations](#known-limitations)
 11. [Video feature processing](#video-feature-processing)
 12. [BiGRU model — solos + instrument](#bigru-model--solos--instrument) — training, decoding, semi-HMM, metrics, baselines
+    - [Test set](#test-set-scriptsevaluatepy-run-once)
     - [Two scores: strict and with the intro/solo rule](#two-scores-strict-and-with-the-introsolo-rule)
     - [Error diagnosis](#error-diagnosis-scriptsdiagnose_errorspy)
     - [Boundary accuracy](#boundary-accuracy-scriptsboundary_reportpy)
@@ -64,7 +67,7 @@ baselines. The code of every other experiment was removed; the "Where" column gi
 (`git show <commit>:<file>`, or `git switch --detach <commit>` to rerun it).
 
 **Best model: BiGRU mert + panns + video, F1 inst 0.635** (window AP 0.868). Mean over 3 other seeds:
-0.607 ± 0.017 (rules 0.546, window AP 0.833).
+0.607 ± 0.017 (rules 0.546, window AP 0.833). **Test set: F1 inst 0.590** (window AP 0.880).
 
 | Experiment | Result | Verdict | Where |
 |---|---|---|---|
@@ -563,6 +566,28 @@ Silicon Mac GPU), otherwise the CPU.
 
 Judged on the number of **intros taken** (10 for the reference) and **start solos found** (14 out of 18), then
 on the mean F1: 0.589 ± 0.004, intros taken 8.7 vs 8 on average, within the noise.
+
+### Test set (`scripts/evaluate.py`, run once)
+
+Best model (`bigru_mert_panns_video`: ensemble of its 5 fold models, semi-HMM decoding tuned on the dev set),
+evaluated **once**, after every choice had been made on cross-validation. 20 videos, 35 solos, never used before.
+
+| | Cross-validation (76 videos, 180 solos) | **Test (20 videos, 35 solos)** |
+|---|---|---|
+| Windows: AUC / AP / F1 | — / 0.868 / — | 0.920 / **0.880** / 0.754 |
+| Solos: F1 / F1 with instrument | 0.665 / 0.635 | 0.590 / **0.590** |
+| Solos: precision / recall | 0.721 / 0.617 | 0.692 / 0.514 |
+| Solos found / predicted | 111 / 180 found, 154 predicted | 18 / 35 found, 26 predicted |
+| With the intro/solo rule | 0.654 | 0.610 |
+| Median boundary error (start, end) | 2.0 s, 3.0 s | 3.0 s, 3.0 s |
+| Instrument of the solos found | 95.5 % right | 100 % right |
+| Instrument on annotated solos (learned / zero-shot CLIP) | — | 0.943 / 0.771 |
+
+- **The window-level detection holds up** (AP 0.880 vs 0.868): the model generalises to unseen concerts.
+- **Solo-level F1 drops by 0.045**, within what a set of 35 solos allows: one more solo found moves the F1 by
+  about 0.03. Precision barely moves (0.72 → 0.69); the loss is in recall (0.62 → 0.51): half the test solos
+  are missed, the model stays cautious.
+- **Every solo found has the right instrument** (F1 = F1 with instrument).
 
 ### Two scores: strict and with the intro/solo rule
 
