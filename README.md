@@ -37,10 +37,10 @@ un écart plus petit ne permet pas de conclure. Les détails sont dans les secti
 | Intros : modalité `pos` + 25 % d'extraits au début, 3 graines | 0,589 ± 0,004 (règles +0,02) ; intros prises 8,7 contre 8 en moyenne | non concluant (option) | `--modalities ...,pos --start-crop-p 0.25` |
 | Règle de score intro/solo (prédiction au début qui ne touche aucun solo) | +0,02 (0,635 → 0,654) | **gardé** comme 2e score, à côté du strict | `evaluation/metrics.py` |
 | **TCN** au lieu du BiGRU, 3 graines | 0,590 ± 0,025 (règles 0,572 contre 0,546), pas plus stable | à égalité, **gardé en option** | `--temporal tcn` |
-| Juge XGBoost : noter des solos candidats entiers | 0,601 (sortie du BiGRU) et 0,552 (+ features) contre 0,633 pour le semi-HMM | négatif | `eval_xgboost.py` |
+| Juge XGBoost : noter des solos candidats entiers (voir plus bas) | 0,601 (sortie du BiGRU) et 0,552 (+ features) contre 0,633 pour le semi-HMM | négatif, **code retiré** | — |
 | 71 vidéos MJF de YouTube ajoutées au train, 1 graine | 0,599 = base de même graine (règles 0,548 → 0,626) | à confirmer sur 2 autres graines | `youtube_candidates.py`, split `train` |
 | Frontières : centre des trous courts gardé + poids ×3 près des solos (`--gap-weight`) | 0,581 → 0,578, solos fusionnés 36 → 41, 1 graine | négatif, **code retiré** | — |
-| Nouveauté de Foote comme bonus d'enchaînement du semi-HMM | aucun gain sur 4 runs (IC 95 % autour de 0) | négatif, **code retiré** (Foote reste dans le juge XGBoost) | — |
+| Nouveauté de Foote comme bonus d'enchaînement du semi-HMM (voir plus bas) | aucun gain sur 4 runs (IC 95 % autour de 0) | négatif, **code retiré** | — |
 | Modalité `video_rel` (instrument à l'image, relatif), 3 graines | 0,599 contre 0,602, plus instable | négatif, pas dans main | branche `bigru-video-rel` |
 | Audio + écart au morceau (`mert_c`, `panns_c`) | sonde linéaire AP 0,711 → 0,733, jamais entraîné avec le BiGRU | pas testé, pas dans main | branche `bigru-songcenter` |
 | Identité des musiciens (`pid`, ArcFace + DINOv2) et tête frontière | F1 0,574 → 0,545 ; 0 paire du même instrument séparée sur 15 | négatif, pas dans main | branche `bigru-boundary` |
@@ -661,6 +661,36 @@ pour ça. `PYTORCH_ENABLE_MPS_FALLBACK=1` (posé par le script) fait passer sur 
 À regarder : la moyenne du F1 avec instrument (semi-HMM, fold par fold), mais aussi son **écart-type entre graines**.
 Un TCN au même score moyen mais plus stable serait déjà un gain : les comparaisons suivantes deviendraient lisibles.
 Si le TCN gagne, on pourra essayer un contexte plus long (dilatation 64 : ±63,5 s).
+
+### Essais retirés du code : nouveauté de Foote et juge XGBoost
+
+Deux essais pour mieux **découper** les solos à partir de la sortie du BiGRU, sans le réentraîner (prédictions hors
+fold du run `bigru_mert_panns_video`). Tous deux négatifs : le code a été retiré de main (il reste dans l'historique
+git, commits `bfa61cd` et `3625025`).
+
+**Nouveauté de Foote** (idée du Jazz Structure Dataset, Balke et al., TISMIR 2022). Sur les features en cache (MERT
+moyenné sur les couches + PANNs, normalisés par vidéo), on compare à chaque instant les 8 s d'avant et les 8 s d'après
+(noyau en damier sur la matrice d'auto-similarité) : la courbe a un pic là où le son change nettement, par exemple
+au passage d'un soliste à un autre. Utilisée comme **bonus sur la transition « solo → solo enchaîné »** du semi-HMM,
+pour couper deux solos collés. Source (audio, vidéo, les deux), largeur du noyau et poids choisis sur 4 folds et
+évalués sur le 5e. Résultat sur 4 runs : écart de F1 inst avec le semi-HMM seul dans [−0,006 ; +0,011],
+[−0,026 ; +0,005], [−0,020 ; 0] et [−0,056 ; +0,002] (IC 95 %) : aucun gain.
+
+**Juge XGBoost.** Au lieu d'un seul décodage, on propose beaucoup de solos candidats (règles à plusieurs réglages,
+semi-HMM, coupures aux changements d'instrument et aux pics de nouveauté de Foote : ~970 candidats par vidéo, 91 %
+des solos annotés atteignables). Pour chaque candidat, une vingtaine de features : probabilités du BiGRU dedans et
+autour, pentes aux bords, stabilité de l'instrument, contrastes MERT / PANNs / vidéo avec les alentours, nouveauté
+aux bornes. XGBoost prédit l'IoU du candidat avec le vrai solo le plus proche, puis on garde l'ensemble de candidats
+sans chevauchement de note maximale (programmation dynamique). Appris et seuillé sur 4 folds, évalué sur le 5e.
+
+| | F1 inst | Précision | Rappel | Solos courts trouvés |
+|---|---|---|---|---|
+| semi-HMM (référence) | **0,633** | 0,703 | 0,617 | 31 % |
+| XGBoost, sortie du BiGRU seulement | 0,601 | 0,660 | 0,572 | 24 % |
+| XGBoost + features d'avant le BiGRU | 0,552 | 0,662 | 0,511 | 16 % |
+
+Ajouter les features d'avant le BiGRU fait **pire** (IC 95 % de l'écart avec le semi-HMM : [−0,154 ; −0,008]) :
+avec ~76 vidéos, le juge sur-apprend. Le BiGRU a déjà résumé l'essentiel de ces features.
 
 ## Pistes vidéo à discuter
 
