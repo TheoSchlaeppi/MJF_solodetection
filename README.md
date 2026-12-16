@@ -21,7 +21,7 @@ Montreux Jazz Festival (1970–2020).
     - [Error diagnosis](#error-diagnosis-scriptsdiagnose_errorspy)
     - ["Boundaries" track (removed)](#boundaries-track-negative-code-removed)
     - [TCN track](#tcn-track-temporal-convolutions-instead-of-the-bigru)
-    - [Removed experiments: Foote novelty and XGBoost judge](#experiments-removed-from-the-code-foote-novelty-and-xgboost-judge)
+    - [Removed experiments: Foote novelty, XGBoost judge, Demucs stems](#experiments-removed-from-the-code-foote-novelty-xgboost-judge-demucs-stems)
 13. [Video ideas to discuss](#video-ideas-to-discuss)
 
 ## Overview
@@ -65,7 +65,7 @@ a smaller difference is inconclusive. Details are in the sections below.
 | `video_rel` modality (instrument on screen, relative), 3 seeds | 0.599 vs 0.602, less stable | negative, not in main | branch `bigru-video-rel` |
 | Audio + deviation from the song (`mert_c`, `panns_c`) | linear probe AP 0.711 → 0.733, never trained with the BiGRU | not tested, not in main | branch `bigru-songcenter` |
 | Musician identity (`pid`, ArcFace + DINOv2) and boundary head | F1 0.574 → 0.545; 0 same-instrument pairs separated out of 15 | negative, not in main | branch `bigru-boundary` |
-| Demucs stem levels | 0.555 vs 0.491 and 0.601 without (2 trainings) | inconclusive, not in main | branch `bigru-stems` |
+| Demucs stem levels as a `stems` modality (see below) | 0.555 vs 0.491 and 0.601 without (2 trainings) | inconclusive, **code removed** | — |
 
 **Remaining errors of the best model** (`diagnose_errors.py`): boundaries first (29 solos merged with a
 neighbor, 14 badly split), then short solos (< 30 s: 15 found out of 51) and 23 solos the network does not hear.
@@ -678,7 +678,7 @@ TCN, ~50 s for the BiGRU. To redo it (the launcher was removed):
 
 Ideas if we come back to it: a longer context (dilation 64: ±63.5 s).
 
-### Experiments removed from the code: Foote novelty and XGBoost judge
+### Experiments removed from the code: Foote novelty, XGBoost judge, Demucs stems
 
 Two attempts to better **segment** solos from the BiGRU output, without retraining it (out-of-fold
 predictions of the `bigru_mert_panns_video` run). Both negative: the code was removed from main (it remains in the git
@@ -707,6 +707,16 @@ non-overlapping candidates with the maximum score is kept (dynamic programming).
 
 Adding the pre-BiGRU features makes it **worse** (95 % CI of the difference with the semi-HMM: [−0.154 ; −0.008]):
 with ~76 videos, the judge overfits. The BiGRU has already summarized most of these features.
+
+**Demucs stem levels** (inconclusive). Idea: MERT and PANNs say *which* instruments play, not which one is in
+*front*; an accompanying guitar and a soloing guitar sound alike, but its level against the other tracks changes.
+Demucs `htdemucs_6s` (frozen) splits the stereo audio at 44.1 kHz into 6 stems (drums, bass, other, vocals, guitar,
+piano); only energies are kept, per 0.5 s window, over the full band and 4 frequency bands. From these, a `stems`
+modality of 25 values: share of each stem in the mix, its deviation from its usual share in the song (raw and
+smoothed over 16 s), each stem against all the others (16 s), and the mix volume against the song median. No train
+statistics, so nothing leaks between folds. Result (5-fold CV, semi-HMM, F1 with instrument): **0.555** with stems,
+vs **0.491** and **0.601** for two trainings of the same model without them: the spread between trainings is larger
+than the effect. The `bigru-stems` branch was never pushed and has been deleted: the code is not kept.
 
 ## Video ideas to discuss
 
