@@ -773,7 +773,8 @@ than the effect. The stems branch was never pushed and has been deleted: the cod
 ### Tracks never merged: video_rel, song-centred audio, musician identity
 
 These three tracks lived on their own branches and were never merged into main; the branches were then deleted. Their
-code is still in the git history, at the commit given for each.
+code is kept by the tags `archive/video-rel`, `archive/song-centred` and `archive/musician-identity` (the commits given
+below).
 
 **`video_rel` modality: negative** (commit `685ce85`). *Finding* (`scripts/diagnose_video.py`, raw video features of
 the 76 dev videos, no training): at Montreux, the director shows the soloist. During a solo, the most likely
