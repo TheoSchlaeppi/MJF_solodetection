@@ -36,7 +36,7 @@ recordings annotated with their structure, solos and solo instruments. Our bound
     - [TCN track](#tcn-track-temporal-convolutions-instead-of-the-bigru)
     - [Removed experiments: Foote novelty, XGBoost judge, Demucs stems](#experiments-removed-from-the-code-foote-novelty-xgboost-judge-demucs-stems)
     - [Tracks never merged: video_rel, song-centred audio, musician identity](#tracks-never-merged-video_rel-song-centred-audio-musician-identity)
-13. [Video ideas to discuss](#video-ideas-to-discuss)
+13. [Future work](#future-work) — video features not tested yet
 
 ## Overview
 
@@ -862,7 +862,9 @@ retraining, does not work either: forced at 0.9, 5/15 pairs are separated but 10
 (F1 0.23). Same-instrument chained solos remain a known limit: more annotated examples, or an audio transition
 signal, would be needed.
 
-## Video ideas to discuss
+## Future work
+
+Video feature ideas we did not have time to test.
 
 ### Without re-extraction
 
