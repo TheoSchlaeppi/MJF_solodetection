@@ -38,7 +38,7 @@ un écart plus petit ne permet pas de conclure. Les détails sont dans les secti
 | Règle de score intro/solo (prédiction au début qui ne touche aucun solo) | +0,02 (0,635 → 0,654) | **gardé** comme 2e score, à côté du strict | `evaluation/metrics.py` |
 | **TCN** au lieu du BiGRU, 3 graines | 0,590 ± 0,025 (règles 0,572 contre 0,546), pas plus stable | à égalité, **gardé en option** | `--temporal tcn` |
 | Juge XGBoost : noter des solos candidats entiers (voir plus bas) | 0,601 (sortie du BiGRU) et 0,552 (+ features) contre 0,633 pour le semi-HMM | négatif, **code retiré** | — |
-| 71 vidéos MJF de YouTube ajoutées au train, 1 graine | 0,599 = base de même graine (règles 0,548 → 0,626) | à confirmer sur 2 autres graines | `youtube_candidates.py`, split `train` |
+| 71 vidéos MJF de YouTube ajoutées au train, 1 graine | 0,599 = base de même graine (règles 0,548 → 0,626) | à confirmer sur 2 autres graines | split `train` du CSV |
 | Frontières : centre des trous courts gardé + poids ×3 près des solos (`--gap-weight`) | 0,581 → 0,578, solos fusionnés 36 → 41, 1 graine | négatif, **code retiré** | — |
 | Nouveauté de Foote comme bonus d'enchaînement du semi-HMM (voir plus bas) | aucun gain sur 4 runs (IC 95 % autour de 0) | négatif, **code retiré** | — |
 | Modalité `video_rel` (instrument à l'image, relatif), 3 graines | 0,599 contre 0,602, plus instable | négatif, pas dans main | branche `bigru-video-rel` |
@@ -174,9 +174,6 @@ python scripts/extract_audio_features.py --extractor panns --limit 1
 python scripts/extract_video_features.py --instruments --limit 1
 python scripts/extract_video_features.py --features-only           # recalculer les 24 features sans YOLO
 
-python scripts/visualize_pose.py --index 0                         # vérifier squelettes et IDs à l'œil
-python scripts/visualize_instruments.py --index 0 --clip-person    # vérifier les instruments
-
 pytest                                                              # tests sur données synthétiques
 ```
 
@@ -246,7 +243,7 @@ uv pip install --python .venv\Scripts\python.exe --reinstall-package torch --rei
 
 ```
 configs/              default.yaml, trackers/ (ByteTrack, BoT-SORT)
-scripts/              extraction (extract_all.ps1 = les 3 en parallèle), visualiseurs, make_splits.ps1
+scripts/              extraction (extract_all.ps1 = les 3 en parallèle), entraînement, évaluation, make_splits.ps1
 src/solodetection/
   data/               annotations, splits
   features/
@@ -276,11 +273,7 @@ tests/                tests sur données synthétiques
 ## Traitement des features vidéo (fait)
 
 L'audio porte l'essentiel du signal ; la vidéo sert d'appui. Elle est donc gardée **simple et propre** :
-`features/video/processing.py`, lancé par `scripts/build_video_dataset.py`.
-
-```powershell
-.\.venv\python.exe scripts/build_video_dataset.py --report   # fold du config ; --fold 2 pour un autre
-```
+`features/video/processing.py`, appliqué par `train.py` au chargement des données de chaque fold.
 
 **Ce que fait le traitement** (les seuils, moyennes et écarts-types sont appris sur le **train uniquement**,
 puis appliqués tels quels à la validation et au test) :
@@ -327,7 +320,6 @@ s'améliore plus, dropout + Modality Dropout, modèle petit.
 .venv\Scripts\python.exe scripts/train.py                       # 1 fold (split.val_fold), pour itérer vite
 .venv\Scripts\python.exe scripts/train.py --folds all           # 5 folds : chiffres de validation croisée + modèle final
 .venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns --name audio_seul   # ablation
-.venv\Scripts\python.exe scripts/train.py --folds all --config configs/regularized.yaml --name bigru_reg   # modèle plus petit
 .venv\Scripts\python.exe scripts/retune.py --run outputs/runs/bigru_mert_panns_video   # rechoisir le décodage sans réentraîner
 .venv\Scripts\python.exe scripts/train_baseline.py --folds all --modalities mert,panns,video                 # baseline : chaque fenêtre seule
 .venv\Scripts\python.exe scripts/train_baseline.py --folds all --modalities mert,panns,video --context-s 16  # baseline + moyenne ±8 s
@@ -454,7 +446,7 @@ contrasté amplifie ses petites variations (bruit, public), que le modèle prend
 .venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns,video --song-norm
 ```
 
-**Intros prises pour des solos** (branche `bigru-introduction`, `scripts/intro_report.py`). Run de référence
+**Intros prises pour des solos** (branche `bigru-introduction`, script `intro_report.py` retiré depuis). Run de référence
 `bigru_mert_panns_video`, semi-HMM fold par fold, annotations corrigées (76 vidéos, 180 solos) : 111 trouvés,
 43 faux positifs, 69 ratés, F1 avec instrument 0,635. « Début » = les 15 premières secondes de la vidéo.
 - **10 des 43 faux positifs sont des intros** : aucun solo annoté à cet endroit, 8 sur 10 durent de 18 à 35 s
@@ -478,33 +470,16 @@ ne corrige pas un réseau aussi sûr de lui sans règle forcée (retirer les sol
 - **extraits qui commencent au début** (`train.start_crop_p`, `--start-crop-p`) : 25 % des extraits d'entraînement
   partent de 0:00, pour que le modèle voie des intros. 0 = tirages identiques à avant.
 
-**Plan de comparaison : 3 graines, à graine égale.** Un entraînement seul varie de 0,08 à 0,11 en F1 : une paire de
-runs ne permet pas de conclure. Le lanceur entraîne donc, pour les graines 1, 2 et 3, la **base** (sans `pos`) et
-**pos + 25 % d'extraits au début**, en les alternant (une paire comparable dès les deux premiers runs). Puis il
-compare les deux groupes (`scripts/compare_runs.py` : F1 avec instrument fold par fold, règles et semi-HMM, et AP,
-moyenne ± écart-type) et compte les intros (`scripts/intro_report.py`). Tout se refait avec les annotations
-actuelles : pas besoin du run de référence `bigru_mert_panns_video`, entraîné avant les corrections.
-
-| Runs (`-Only` / arguments) | Pour |
-|---|---|
-| 1, 3, 5 : `bigru_mert_panns_video_seed{1,2,3}` | la base, sans `pos` |
-| 2, 4, 6 : `bigru_mert_panns_video_pos_start25_seed{1,2,3}` | la piste complète |
-| 7, 8, 9 (pas lancés par défaut) : `bigru_mert_panns_video_pos_seed{1,2,3}` | `pos` seul, à faire seulement si la piste complète aide |
+**Comparaison faite : 3 graines, à graine égale** (base contre `pos` + 25 % d'extraits au début, les lanceurs ont
+été retirés depuis). Pour la refaire à la main :
 
 ```powershell
-.\scripts\train_intro.ps1                          # Windows (GPU NVIDIA pris d'office) : les 6 runs, puis les rapports
-.\scripts\train_intro.ps1 -Folds 0 -MaxEpochs 1 -Suffix _essai -Only 1,2    # essai rapide avant (quelques minutes)
-.\scripts\train_intro.ps1 -Only 7,8,9              # ensuite, si utile : pos seul
+.venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns,video --seed 1
+.venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns,video,pos --start-crop-p 0.25 --seed 1
+.venv\Scripts\python.exe scripts/compare_runs.py base="outputs/runs/bigru_mert_panns_video_seed*" pos="outputs/runs/bigru_mert_panns_video_pos_start25_seed*"
 ```
-```bash
-./scripts/train_intro.sh                           # macOS / Linux, mêmes runs (garde le Mac éveillé)
-```
-`train.py` prend par défaut `cuda`, sinon `mps` (GPU des Mac Apple Silicon), sinon le CPU. Un run terminé
-(`semihmm_report.json` présent) est sauté : on peut relancer après une interruption. Résultats :
-`outputs/logs/intro_compare.log` (tableau des moyennes) et `outputs/logs/intro_report.log` (intros).
-Les runs de base `bigru_mert_panns_video_seed{1,2,3}` sont les mêmes que ceux des branches `bigru-songcenter` et
-`tcn` (même code, mêmes graines) : déjà calculés ailleurs, il suffit de copier leurs dossiers dans `outputs/runs/`
-pour qu'ils soient sautés.
+Résultat : `outputs/logs/intro_compare.log`. `train.py` prend par défaut `cuda`, sinon `mps` (GPU des Mac Apple
+Silicon), sinon le CPU.
 
 À juger sur le nombre d'**intros prises** (10 pour la référence) et les **solos du début trouvés** (14 sur 18), puis
 sur le F1 moyen : un écart plus petit que les écarts-types ne permet pas de conclure. La modalité `pos` est en
@@ -534,7 +509,7 @@ prédits). Rien d'autre ne change.
 - **À sens unique** : un vrai solo du début **raté** compte toujours comme raté. Seules les prédictions en trop sont
   excusées.
 - **Une prédiction qui touche un solo annoté reste une erreur** (solo mal découpé, intro fusionnée avec le solo).
-- **15 s n'a pas été réglé sur les erreurs** : c'est le « début » déjà utilisé par `intro_report.py` avant ce choix.
+- **15 s n'a pas été réglé sur les erreurs** : c'est le « début » déjà utilisé pour compter les intros avant ce choix.
   **Pas de limite de durée** (ce serait un seuil arbitraire de plus) : une prédiction qui commence à 7 s et dure 2 min
   est excusée ; c'est visible dans le nombre de prédictions non comptées.
 - **Elle cache aussi les vraies fausses alarmes du début.** Sur le dev, on les a écoutées ; sur le test, on ne pourra
@@ -546,7 +521,7 @@ prédits). Rien d'autre ne change.
 **Où on la voit :** `train.py` / `evaluate.py` (ligne « Avec la règle intro/solo »), `eval_semihmm.py`
 (« + règle intro/solo », écrit `f1_inst_intro`, `f1_intro`, `precision_intro`, `n_intro` dans
 `semihmm_report.json`), `compare_runs.py` (colonne « semi-HMM + intro/solo », moyenne ± écart-type),
-`intro_report.py` (colonne « F1 inst + intro/solo »). **Pas besoin de réentraîner** : relancer
+**Pas besoin de réentraîner** : relancer
 `scripts/eval_semihmm.py --run <run>` (quelques minutes) ajoute les deux scores à un run existant.
 
 **En sortie** (`predict.py`, JSON et CSV) : chaque solo prédit a une colonne **`type`** : `intro_solo` s'il commence
@@ -562,7 +537,7 @@ timecodes et son instrument, pour pouvoir l'intégrer quand même aux archives ;
 | règles | 0,599 | 0,617 | +0,018 | 0,652 → 0,695 | 10 / 164 prédits |
 
 Le rappel ne change pas (0,617 avec le semi-HMM : 111 solos trouvés sur 180). Les 10 intro/solo non comptées sont
-celles listées par `intro_report.py` (Sade, Van Morrison ×2, Lonnie Liston Smith ×2, Muddy Waters, Marcus Miller,
+celles listées dans `outputs/logs/intro_report.log` (Sade, Van Morrison ×2, Lonnie Liston Smith ×2, Muddy Waters, Marcus Miller,
 Jacob Collier, Gary Moore, Dédé Ceccarelli), dont une qui dure 78 s (Lonnie Liston Smith, 15 → 93 s).
 Un seul entraînement : pour la moyenne sur 3 graines, relancer `eval_semihmm.py` sur les runs `..._seed{1,2,3}`
 puis `compare_runs.py`.
@@ -634,33 +609,15 @@ contexte est fixée d'avance au lieu d'être apprise.
 Les anciens checkpoints (sans clé `temporal`) se rechargent en BiGRU. Le nom du run commence par `tcn_` au lieu de
 `bigru_`. `--seed` et `scripts/compare_runs.py` sont repris tels quels de la branche `bigru-songcenter`.
 
-**Comparaison à lancer** : 3 graines par modèle, mêmes modalités, puis comparer les moyennes. Durée mesurée sur CPU
-(torch sans CUDA) : ~26 s par époque pour le TCN, ~50 s pour le BiGRU. Avec un arrêt vers 25-35 époques, compter
-~1 h par run de 5 folds pour le TCN, ~2 h pour le BiGRU, soit ~9 h pour les 6 runs. Beaucoup moins sur GPU.
+**Comparaison faite** : 3 graines par modèle, mêmes modalités. Durée mesurée sur CPU : ~26 s par époque pour le
+TCN, ~50 s pour le BiGRU. Pour la refaire (le lanceur a été retiré) :
 
-Tout est dans `scripts/run_tcn_comparison.sh` : les 6 runs, puis le tableau de `compare_runs.py`
-(`outputs/logs/tcn_comparison.txt`). Le script vérifie d'abord les features et fait 1 époque par modèle (quelques
-minutes). Il reprend où il s'était arrêté (un run fini est sauté) et empêche le Mac de se mettre en veille.
-
-**Lancer sur un Mac (Apple Silicon)** : `train.py` prend d'office le GPU Apple (`mps`) quand il n'y a pas de CUDA.
-Seul l'entraînement tourne sur le Mac : il ne faut ni les vidéos ni `ultralytics`, seulement le cache de features.
-
-```bash
-git clone https://github.com/TheoSchlaeppi/MJF_solodetection.git && cd MJF_solodetection && git switch tcn
-python3 -m venv .venv && .venv/bin/pip install numpy scipy pyyaml tqdm scikit-learn torch pytest
-# copier data/features/ depuis la machine d'extraction : mert/MERT-v1-95M, panns/Cnn14, video_v2 (~2,1 Go)
-.venv/bin/python -m pytest -q tests/test_tcn.py tests/test_bigru.py
-CHECK_ONLY=1 ./scripts/run_tcn_comparison.sh     # vérification seule, quelques minutes
-./scripts/run_tcn_comparison.sh                  # les 6 runs + la comparaison
-DEVICE=cpu ./scripts/run_tcn_comparison.sh       # si le GPU Apple pose problème
+```powershell
+.venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns,video --temporal tcn --seed 1
+.venv\Scripts\python.exe scripts/compare_runs.py bigru="outputs/runs/bigru_mert_panns_video_seed*" tcn="outputs/runs/tcn_mert_panns_video_seed*"
 ```
 
-Le GPU Apple n'a pas été testé (machine de développement sous Windows, sans MPS) : la vérification du début est là
-pour ça. `PYTORCH_ENABLE_MPS_FALLBACK=1` (posé par le script) fait passer sur le CPU une opération absente de MPS.
-
-À regarder : la moyenne du F1 avec instrument (semi-HMM, fold par fold), mais aussi son **écart-type entre graines**.
-Un TCN au même score moyen mais plus stable serait déjà un gain : les comparaisons suivantes deviendraient lisibles.
-Si le TCN gagne, on pourra essayer un contexte plus long (dilatation 64 : ±63,5 s).
+Pistes si on y revient : un contexte plus long (dilatation 64 : ±63,5 s).
 
 ### Essais retirés du code : nouveauté de Foote et juge XGBoost
 
