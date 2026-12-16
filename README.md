@@ -3,6 +3,27 @@
 CS-433 project: detect **when a solo starts and ends** in concert videos from the
 Montreux Jazz Festival (1970–2020).
 
+## Contents
+
+1. [Overview](#overview)
+2. [What we tested (summary)](#what-we-tested-summary)
+3. [Data](#data) — locations, split, [annotation notes](#annotation-notes)
+4. [Audio features](#audio--featuresaudio)
+5. [Video features](#video--featuresvideo)
+6. [Feature files](#outputs)
+7. [Extraction commands](#commands)
+8. [Reference extraction environment](#reference-extraction-environment)
+9. [Repository structure](#structure)
+10. [Known limitations](#known-limitations)
+11. [Video feature processing](#video-feature-processing)
+12. [BiGRU model — solos + instrument](#bigru-model--solos--instrument) — training, decoding, semi-HMM, metrics, baselines
+    - [Two scores: strict and with the intro/solo rule](#two-scores-strict-and-with-the-introsolo-rule)
+    - [Error diagnosis](#error-diagnosis-scriptsdiagnose_errorspy)
+    - ["Boundaries" track (removed)](#boundaries-track-negative-code-removed)
+    - [TCN track](#tcn-track-temporal-convolutions-instead-of-the-bigru)
+    - [Removed experiments: Foote novelty and XGBoost judge](#experiments-removed-from-the-code-foote-novelty-and-xgboost-judge)
+13. [Video ideas to discuss](#video-ideas-to-discuss)
+
 ## Overview
 
 ```
@@ -38,7 +59,7 @@ a smaller difference is inconclusive. Details are in the sections below.
 | Intro/solo scoring rule (prediction at the start that touches no solo) | +0.02 (0.635 → 0.654) | **kept** as a 2nd score, next to the strict one | `evaluation/metrics.py` |
 | **TCN** instead of the BiGRU, 3 seeds | 0.590 ± 0.025 (rules 0.572 vs 0.546), not more stable | on par, **kept as an option** | `--temporal tcn` |
 | XGBoost judge: scoring whole candidate solos (see below) | 0.601 (BiGRU output) and 0.552 (+ features) vs 0.633 for the semi-HMM | negative, **code removed** | — |
-| 71 MJF videos from YouTube added to train, 1 seed | 0.599 = base with the same seed (rules 0.548 → 0.626) | to confirm on 2 more seeds | `train` split of the CSV |
+| 50 MJF videos from YouTube (29 without a solo) added to train, 1 seed | 0.599 = base with the same seed (rules 0.548 → 0.626) | to confirm on 2 more seeds | `train` split of the CSV |
 | Boundaries: center of short gaps kept + ×3 weight near solos (`--gap-weight`) | 0.581 → 0.578, merged solos 36 → 41, 1 seed | negative, **code removed** | — |
 | Foote novelty as a chaining bonus in the semi-HMM (see below) | no gain over 4 runs (95 % CI around 0) | negative, **code removed** | — |
 | `video_rel` modality (instrument on screen, relative), 3 seeds | 0.599 vs 0.602, less stable | negative, not in main | branch `bigru-video-rel` |
@@ -55,9 +76,9 @@ No data is versioned. Two locations, resolved by `src/solodetection/utils/paths.
 
 ```
 $MJF_DATA_ROOT/                     RAW data, always OUTSIDE the repo
-  raw/video/                        99 concert videos (.mp4)
+  raw/video/                        concert videos (.mp4)
   raw/audio/                        unusable .mp4.wav (AAC in a WAV container) → audio is read from the .mp4
-  raw/solos_timecodes_split.csv     210 annotated solos + split
+  raw/solos_timecodes_split.csv     annotated solos + split (copy of annotations/solos_timecodes_split.csv)
   features/                         feature cache (if there is no copy in the repo)
 
 MJF/data/features/                  local copy of the cache (optional, ignored by git)
@@ -80,7 +101,16 @@ MJF/data/features/                  local copy of the cache (optional, ignored b
 
 **Split** (`scripts/make_splits.ps1`, seed 42, reference copy in `annotations/`):
 20 **test** videos, never used during development, + 5 cross-validation **folds**
-(15-17 videos each). Choices:
+(15-17 videos each). Current content of `annotations/solos_timecodes_split.csv`:
+
+| `split` | Videos | Solos | Use |
+|---|---|---|---|
+| `dev` | 76 | 180 | 5 folds: training and validation |
+| `test` | 20 | 35 | final evaluation only |
+| `train` | 50 (29 without a solo) | 42 | MJF videos found on YouTube, always in train, never in validation |
+| `exclu` | 3 | 5 | set aside (see below) |
+
+Choices:
 - split **by concert** (`recording_key`): two videos of the same concert stay together, otherwise the
   model would recognize the venue or the musician instead of the solo;
 - stratified by **period** (1970-89, 1990-99, 2000-09, 2010+) and balanced in number and duration of solos;
@@ -98,6 +128,28 @@ only (76 videos, 176 solos). `solos_timecodes.csv` keeps the original annotation
 The scores in this README predate these fixes, unless stated otherwise.
 
 `configs/default.yaml → split.val_fold` chooses the validation fold (`null` = all of dev in train).
+
+The code reads `$MJF_DATA_ROOT/raw/solos_timecodes_split.csv` (`data.annotations_csv`): after editing the CSV in
+`annotations/`, copy it to `raw/`.
+
+### Annotation notes
+
+- **A solo that starts at 0:00 is not necessarily an intro.** The videos are excerpts cut from whole concerts, so a
+  video can simply start at the beginning of a solo. 17 rows start at `00:00:00:00`; the 5 that looked most like
+  intros were listened to and are real solos (T-Bone Walker, Charles Brown, James Carter, B.B. King *Jam Session*,
+  Bob James *Geste Humain*). Only listening can decide, not the position.
+- **A solo that lasts the whole song** (a "Drum Solo", a pianist alone from start to end) is a solo: the row is kept.
+- **A video without a solo** is a normal case the model must learn: one row with empty `recording_tc_in` /
+  `recording_tc_out` (supported by `load_recordings()`). Removing the only solo of a video must not remove the video.
+- **Earlier fixes found while listening** (dev): + clarinet in Teddy Wilson *After You've Gone* (4:02 → 4:41);
+  Al Mouzon *Earth*: soprano sax end moved from 9:55 to 10:53, + keyboard (11:12 → 14:44), + sax (18:34 → 19:38);
+  + keyboard in Lonnie Liston Smith *Aquarian Cycle* (4:15 → 5:57).
+- **Still to listen to**: 12 solos annotated at `00:00:00:00` and 7 that start within the first 15 s (Don Burrows,
+  Ray Bryant, Al Mouzon, Art Ensemble of Chicago, Nina Simone, Santana, Phil Collins, Lenny Kravitz, Alice Cooper,
+  Hiromi, Bugge Wesseltoft, Jacob Collier; B.B. King *The Thrill Is Gone*, Deep Purple, Teddy Wilson, Youssou N'Dour,
+  Dr. John, Nguyen Lê, Santana medley). For each: solo (keep), intro (remove; "no solo" row if it was the only one)
+  or new timecodes. **6 of them are in the test set**: changing the test makes earlier scores incomparable, so
+  decide once, before the final evaluation.
 
 ## Audio — `features/audio/`
 
@@ -243,21 +295,26 @@ uv pip install --python .venv\Scripts\python.exe --reinstall-package torch --rei
 
 ```
 configs/              default.yaml, trackers/ (ByteTrack, BoT-SORT)
-scripts/              extraction (extract_all.ps1 = all 3 in parallel), training, evaluation, make_splits.ps1
+scripts/
+  extract_*.py        feature extraction (extract_all.ps1 = all 3 in parallel)
+  train.py            BiGRU / TCN, 1 fold or 5 folds        train_baseline.py   logistic regression
+  retune.py           re-choose the rule decoding           eval_semihmm.py     tune + score the semi-HMM
+  diagnose_errors.py  one cause per solo                    compare_runs.py     compare groups of seeds
+  predict.py          solos of a new video                  evaluate.py         test set (once, at the end)
+  plot_results.py     result figures                        make_splits.ps1     original split (do not rerun)
 src/solodetection/
-  data/               annotations, splits
+  data/               annotations, splits, dataset (sequences for the model), instruments (7 families), labels
   features/
     windowing.py      0.5 s grid      store.py   .npz read/write
-    audio/            io (ffmpeg), MERT, PANNs
-    video/            pose_tracking, framing, kinematics, instruments, video_features
-  data/               + dataset (sequences for the BiGRU), instruments (7 families), labels
-  models/             projections, Modality Dropout, BiGRU, SoloDetector (2 heads)
+    audio/            io (ffmpeg), MERT, PANNs, context (panns_ctx)
+    video/            pose_tracking, framing, kinematics, instruments, video_features, processing
+  models/             projection, modality_dropout, temporal (BiGRU / TCN), fusion (SoloDetector, 2 heads)
   training/           training loop, checkpoints
-  inference/          decoding into solos, ensemble of the folds, extraction for a new video
-  evaluation/         metrics (windows, segments, instrument), report
+  inference/          rule decoding (postprocess), semi_hmm, ensemble of the folds (predictor), extraction for a new video
+  evaluation/         metrics (windows, segments, instrument, intro/solo rule), report
   baselines/          zero-shot instrument (PANNs + CLIP), logistic regression without a temporal model
   utils/              paths ($MJF_DATA_ROOT), config
-annotations/          reference CSV (versioned)
+annotations/          solos_timecodes.csv (original), solos_timecodes_split.csv (split + hand fixes)
 tests/                tests on synthetic data
 ```
 
@@ -270,7 +327,7 @@ tests/                tests on synthetic data
   features signal this to the model.
 - The director often cuts to the soloist 1-3 s late: the bidirectional BiGRU has to compensate for it.
 
-## Video feature processing (done)
+## Video feature processing
 
 Audio carries most of the signal; video is a support. It is therefore kept **simple and clean**:
 `features/video/processing.py`, applied by `train.py` when loading each fold's data.
@@ -290,9 +347,9 @@ then applied as is to validation and test):
 **Labels** (`data/labels.py`): a window is 1 if its center is inside a solo. The loss ignores ±1 s around
 each solo start and end (`mask`), because the annotated timecodes are approximate.
 
-**Output**: `data/processed/video_fold<k>.npz` (in the repo, ignored by git). For each split
-(`train`, `val`, `test`): `X` (windows, **38** = 22 base + 16 context), `y`, `mask`, and `offsets` (video i
-occupies rows `offsets[i] : offsets[i+1]`, to recover the BiGRU sequences).
+**Output**: computed in memory when loading (`data/dataset.py`), nothing is written to disk: the `video` modality
+has **38** columns per window (22 base + 16 context). The fitted processor is saved with each fold's model, so
+`predict.py` / `evaluate.py` apply exactly the same transformation.
 
 **Feature check** (not a model result: AUC of each column alone, computed on fold 0's
 train): best columns `main_person_has_inst_ctx16s` **0.75**,
@@ -301,16 +358,16 @@ are handled: their "inverted" signal came mostly from windows without a speed, i
 `motion_valid` keeps. Reminder: AUC looks at one column and one window at a time; only the ablation with the
 model will tell what really helps.
 
-**To check once the BiGRU is in place** (ablations on validation):
+**Ablations** (on validation):
 
-| Test | Question |
-|---|---|
-| 38 columns vs 22 base | the BiGRU already sees neighboring instants: does the 4 s / 16 s context still help it? If not, remove it (the 22 base columns come first) |
-| Put back `zoom_rate`, `main_id_stable` | do they help in sequence, even with an AUC of 0.50 alone? |
-| Video only / audio only / both | what video really adds on top of audio |
+| Test | Question | Status |
+|---|---|---|
+| Video only / audio only / both | what video really adds on top of audio | done: removing video at inference drops F1 0.635 → 0.585, in 5 folds out of 5 |
+| 38 columns vs 22 base | the BiGRU already sees neighboring instants: does the 4 s / 16 s context still help it? | not done |
+| Put back `zoom_rate`, `main_id_stable` | do they help in sequence, even with an AUC of 0.50 alone? | not done |
 
-Precautions against overfitting (63 train videos): early stopping when validation no longer
-improves, dropout + Modality Dropout, small model.
+Precautions against overfitting (~60 dev videos per training fold, + the YouTube videos): early stopping when
+validation no longer improves, dropout + Modality Dropout, small model.
 
 ## BiGRU model — solos + instrument
 
@@ -338,7 +395,7 @@ or the name of a dataset video, and writes `outputs/predictions/<video>.json` / 
 | MERT | **learned** weighted mean of the 13 layers (each layer normalized) | the best layer is not known in advance; the learned weights are in `report.json` |
 | Projections | one per modality, LayerNorm → Linear → 64 values | comparable scales, no statistics to compute for audio |
 | Modality Dropout | each modality masked with p = 0.3 per clip (at least one kept) | robustness to blurry videos; allows predicting without video |
-| BiGRU | 2 layers, 64 per direction, "packed" sequences | sees before and after each instant; padding does not distort the backward direction. Alternative under test: TCN (see "TCN track" below) |
+| BiGRU | 2 layers, 64 per direction, "packed" sequences | sees before and after each instant; padding does not distort the backward direction. Alternative: TCN, `--temporal tcn` (see "TCN track" below) |
 | 2 heads | p(solo) per window + p(instrument) per window | the instrument head only learns on solo windows: "if it is a solo, which one?" |
 
 **`panns_ctx` modality** (`features/audio/context.py`, 21 values, computed at load time from the cached PANNs
@@ -465,7 +522,7 @@ gives p(solo) ≈ 0.87 on these intros: ~30 score points for "solo" vs ~2 for th
 cannot correct a network that sure of itself without a forced rule (removing solos shorter than ~40 s at the start: 43 → 37).
 
 **Model track, tested (inconclusive, see the summary at the top)**:
-- **`pos`** modality (commit from `bigru-boundary`, never evaluated): 4 values per window, distance to the start and to the
+- **`pos`** modality (`--modalities ...,pos`): 4 values per window, distance to the start and to the
   end of the video over 30 s and 120 s, computed on the whole video (also correct within a clip);
 - **clips that start at the beginning** (`train.start_crop_p`, `--start-crop-p`): 25 % of training clips
   start at 0:00, so that the model sees intros. 0 = same draws as before.
@@ -583,7 +640,9 @@ of a solo (`--gap-weight`, branch `bigru-frontieres`). Seed 1: semi-HMM F1 inst 
 **Note**: validation figures are a bit optimistic (the threshold and early stopping are chosen on
 validation). The honest figure is the test one, to be computed only once, when all choices are made.
 
-### TCN track: replacing the BiGRU with temporal convolutions (on par, kept as an option)
+### TCN track: temporal convolutions instead of the BiGRU
+
+On par with the BiGRU, kept as an option.
 
 **Result (3 seeds, `outputs/logs/tcn_comparison.txt`)**: semi-HMM 0.590 ± 0.025 vs 0.607 ± 0.017 for the
 BiGRU, rules 0.572 ± 0.029 vs 0.546 ± 0.016, AP 0.832 vs 0.833. The differences are within the noise and the TCN
