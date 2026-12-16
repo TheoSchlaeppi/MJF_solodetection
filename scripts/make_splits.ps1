@@ -1,8 +1,8 @@
 ﻿<#
 Splits the dataset into TEST (~20 %) + 5 cross-validation folds (~16 % each).
 
-- Split unit: the concert (recording_key). All videos and all solos
-  of the same concert land in the same group -> no leak between train and test.
+- Split unit: the recording_key (one song). All solos of a song land in the same group.
+  Two songs of the same concert can land in different groups (see README, Split).
 - Stratified by period (decades grouped because the 1980s and 2020s have only 7 videos).
 - Secondary balancing of the number of solos and total solo duration between groups.
 - Deterministic: same seed -> same split.
@@ -38,7 +38,7 @@ function Get-Period([int]$year) {
 $rows = Import-Csv $inPath -Encoding UTF8
 $rng = New-Object System.Random $Seed
 
-# --- One group per concert -------------------------------------------------
+# --- One group per recording_key (song) ------------------------------------
 $groups = foreach ($g in ($rows | Group-Object recording_key | Sort-Object Name)) {
     $years = @($g.Group.recording_year | Select-Object -Unique)
     if ($years.Count -ne 1) { throw "recording_key $($g.Name) has several years: $($years -join ', ')" }

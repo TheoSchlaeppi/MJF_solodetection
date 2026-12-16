@@ -111,8 +111,13 @@ MJF/data/features/                  local copy of the cache (optional, ignored b
 | `exclu` | 3 | 5 | set aside (see below) |
 
 Choices:
-- split **by concert** (`recording_key`): two videos of the same concert stay together, otherwise the
-  model would recognize the venue or the musician instead of the solo;
+- split **by `recording_key`**: all rows (solos) of a video stay in the same group. The goal was to keep a whole
+  concert together, so that the model cannot recognize the venue or the musician instead of the solo, but
+  `recording_key` identifies a song, not a concert. Checked on the 149 videos: no song appears in two parts;
+  2 concerts straddle two parts (Dexter Gordon and Hampton Hawes Trio 1973: one song in dev fold 2, one in test,
+  2 of the 35 test solos; Lonnie Liston Smith 1983: songs in dev folds 1 and 3), and 4 artists come back in
+  different years (Santana 1996 test / 2004 dev; Deep Purple, Van Morrison, B.B. King). Expected effect: small.
+  The split was not redone, since that would erase the annotation fixes and change every result;
 - stratified by **period** (1970-89, 1990-99, 2000-09, 2010+) and balanced in number and duration of solos;
 - no genre: it is not in the CSV.
 
