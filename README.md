@@ -6,9 +6,9 @@ Montreux Jazz Festival (1970–2020).
 ## Principe
 
 ```
-vidéo .mp4 ─┬─ audio ─► MERT, PANNs (figés) ──────────────┐
-            │                                             ├─► 1 ligne de features / 0,5 s ─► BiGRU / TCN ─► solo oui/non
-            └─ image ─► YOLO-Pose + tracking + CLIP ──────┘        (même grille pour tout)        (à venir)
+vidéo .mp4 ─┬─ audio ─► MERT, PANNs (figés) ──────────────┐                                  ┌─► p(solo)
+            │                                             ├─► 1 ligne de features / 0,5 s ─► BiGRU ─┤             ─► solos : début, fin, instrument
+            └─ image ─► YOLO-Pose + tracking + CLIP ──────┘        (même grille pour tout)           └─► p(instrument)
 ```
 
 - **Extracteurs pré-entraînés figés** : avec ~200 solos annotés, entraîner ces gros modèles mènerait au
@@ -54,6 +54,17 @@ MJF/data/features/                  copie locale du cache (optionnelle, ignorée
   modèle reconnaîtrait la salle ou le musicien au lieu du solo ;
 - stratifié par **période** (1970-89, 1990-99, 2000-09, 2010+) et équilibré en nombre et en durée de solos ;
 - pas de genre : il n'est pas dans le CSV.
+
+**Corrections des annotations (décembre 2026)**, faites à la main dans `annotations/solos_timecodes_split.csv`, dev
+seulement (76 vidéos, 176 solos). `solos_timecodes.csv` garde les annotations d'origine : **ne pas relancer
+`make_splits.ps1`**, il effacerait ces corrections et changerait les folds.
+- **6 solos ajoutés**, 1 fin corrigée (piano de « St. James Infirmary »), avec un commentaire dans le CSV. Biais à
+  garder en tête : seuls des passages où le modèle voyait un solo ont été réécoutés, par une seule personne, ce qui
+  avantage un peu le modèle.
+- **3 vidéos écartées** (`split` = `exclu`) : Gary Clark Jr. « Catfish Blues » et « Our Love » (solos annotés après la fin
+  du fichier), Michael White Quartet (début et fin des solos indécidables à l'écoute).
+
+Les scores de ce README datent d'avant ces corrections, sauf mention contraire.
 
 `configs/default.yaml → split.val_fold` choisit le fold de validation (`null` = tout le dev en train).
 
@@ -211,7 +222,12 @@ src/solodetection/
     windowing.py      grille de 0,5 s      store.py   lecture/écriture .npz
     audio/            io (ffmpeg), MERT, PANNs
     video/            pose_tracking, framing, kinematics, instruments, video_features
-  models/ training/ evaluation/ baselines/    (à venir)
+  data/               + dataset (séquences pour le BiGRU), instruments (7 familles), labels
+  models/             projections, Modality Dropout, BiGRU, SoloDetector (2 têtes)
+  training/           boucle d'entraînement, checkpoints
+  inference/          décodage en solos, ensemble des folds, extraction d'une nouvelle vidéo
+  evaluation/         métriques (fenêtres, segments, instrument), rapport
+  baselines/          instrument zero-shot (PANNs + CLIP), régression logistique sans modèle temporel
   utils/              paths ($MJF_DATA_ROOT), config
 annotations/          CSV de référence (versionné)
 tests/                tests sur données synthétiques
@@ -271,6 +287,317 @@ modèle dira ce qui sert vraiment.
 
 Précautions contre le surapprentissage (63 vidéos de train) : arrêt de l'entraînement quand la validation ne
 s'améliore plus, dropout + Modality Dropout, modèle petit.
+
+## Modèle BiGRU — solos + instrument
+
+**But** : pour une vidéo de concert, la liste des solos avec leur début, leur fin et la famille de l'instrument.
+
+```powershell
+.venv\Scripts\python.exe scripts/train.py                       # 1 fold (split.val_fold), pour itérer vite
+.venv\Scripts\python.exe scripts/train.py --folds all           # 5 folds : chiffres de validation croisée + modèle final
+.venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns --name audio_seul   # ablation
+.venv\Scripts\python.exe scripts/train.py --folds all --config configs/regularized.yaml --name bigru_reg   # modèle plus petit
+.venv\Scripts\python.exe scripts/retune.py --run outputs/runs/bigru_mert_panns_video   # rechoisir le décodage sans réentraîner
+.venv\Scripts\python.exe scripts/train_baseline.py --folds all --modalities mert,panns,video                 # baseline : chaque fenêtre seule
+.venv\Scripts\python.exe scripts/train_baseline.py --folds all --modalities mert,panns,video --context-s 16  # baseline + moyenne ±8 s
+.venv\Scripts\python.exe scripts/predict.py --run outputs/runs/bigru_mert_panns_video --video "C:\...\concert.mp4"
+.venv\Scripts\python.exe scripts/evaluate.py --run outputs/runs/bigru_mert_panns_video   # TEST : une seule fois, à la fin
+```
+
+`train.py` lit les features du cache (`video_v2` pour la vidéo, réglable dans `data.video_features`) ; il ne
+charge jamais le test. `predict.py` accepte un .mp4 quelconque (features calculées dans `outputs/predict_cache/`)
+ou le nom d'une vidéo du dataset, et écrit `outputs/predictions/<vidéo>.json` / `.csv`.
+
+**Modèle** (`models/fusion.py`, ~360 000 paramètres) :
+
+| Élément | Choix | Pourquoi |
+|---|---|---|
+| MERT | moyenne pondérée **apprise** des 13 couches (chaque couche normalisée) | la meilleure couche n'est pas connue d'avance ; les poids appris sont dans `report.json` |
+| Projections | une par modalité, LayerNorm → Linear → 64 valeurs | échelles comparables, pas de statistiques à calculer pour l'audio |
+| Modality Dropout | chaque modalité masquée avec p = 0,3 par extrait (au moins une gardée) | robustesse aux vidéos floues ; permet de prédire sans vidéo |
+| BiGRU | 2 couches, 64 par direction, séquences « packées » | voit avant et après chaque instant ; le padding ne fausse pas le sens arrière |
+| 2 têtes | p(solo) par fenêtre + p(instrument) par fenêtre | la tête instrument n'apprend que sur les fenêtres de solo : « si c'est un solo, lequel ? » |
+
+**Modalité `panns_ctx`** (`features/audio/context.py`, 21 valeurs, calculées au chargement depuis les probas PANNs
+du cache, sans ré-extraction) : ajoutée après l'analyse des erreurs du 1er run. Les solos ratés étaient presque
+toujours les mêmes (67 en commun entre deux runs, 36 attendus par hasard), et les faux positifs souvent des
+passages chantés. Elle donne au modèle :
+- le **contraste au morceau** : chaque famille d'instrument comparée à son niveau habituel dans la vidéo entière
+  (z-score borné à ±5). Le BiGRU, entraîné sur des extraits de 2 min, ne connaît pas ce niveau. La famille qui
+  ressort le plus, lissée sur 16 s, a une AUC solo / pas solo de **0,765** seule ;
+- la **voix** : probabilités PANNs de chant et de parole. « Singing » seule a une AUC de **0,78** (inversée).
+
+Pas de LayerNorm d'entrée pour cette modalité (valeurs déjà à l'échelle). Ablation : `--modalities mert,panns,video`.
+
+**Instrument** : 7 familles (`data/instruments.py`) : guitare, saxophone, claviers (piano, synthé, orgue), cuivres,
+basse (dont contrebasse), batterie (dont percussions), autre (flûte, violon, clarinette, harmonica). Avec 4 flûtes ou
+2 clarinettes, des classes plus fines ne s'apprendraient pas. Ce sont les familles des features vidéo CLIP.
+
+**Entraînement** (`training/trainer.py`) : extraits aléatoires de 2 min, validation sur les vidéos entières.
+Loss = BCE(solo) sur les fenêtres non masquées + 0,5 × CE(instrument) sur les fenêtres de solo, avec des poids de
+classe ∝ 1/√fréquence (65 guitares contre 4 flûtes). AdamW, arrêt après 20 époques sans progrès de la validation.
+La meilleure époque est choisie sur la loss de validation (`train.select_on`). Essayé : la choisir sur l'AP de
+p(solo) améliore l'AP des fenêtres (0,790 → 0,816) mais dégrade le F1 des solos avec instrument (0,585 → 0,535).
+
+**Décodage** (`inference/postprocess.py`) : lissage de p(solo), seuil **à hystérésis**, trous courts comblés, zones
+courtes retirées. Hystérésis : une zone s'étend tant que p(solo) ≥ `low` et n'est gardée que si elle atteint `threshold`
+au moins une fois. Un seuil unique ne gardait souvent que le milieu d'un solo (bords à p ≈ 0,4) : le run `panns_ctx`
+avait 33 de ces fragments (IoU < 0,5), contre 13 pour la base.
+Ensuite, chaque zone est **découpée là où l'instrument change** : 33 des 111 paires de solos consécutifs s'enchaînent sans
+pause (sax puis guitare), une seule zone « solo » en contient alors plusieurs. Un morceau d'instrument plus court que
+`min_part_s` est fusionné avec son voisin. Ce seuil est séparé de `min_solo_s` : avant, un solo de sax de 15 s au milieu
+d'une zone était absorbé quand `min_solo_s` = 22 s, même quand la tête instrument voyait le changement.
+Les 7 paramètres (seuils haut et bas, lissages, durées minimales) sont choisis par grille sur la validation, en maximisant
+le F1 avec le bon instrument. `low` et `min_part_s` valent `null` par défaut (= ancien comportement), donc les anciens
+`decode_params.json` restent valides. **Résultat (redécodage CV)** : la grille ne retient ni l'hystérésis ni
+`min_part_s` pour le modèle de base (F1 avec instrument 0,585, inchangé). Pour `panns_ctx`, elle garde seulement
+`min_part_s` = 15 s et un lissage plus fort (0,537 → 0,542). Le décodage n'est donc pas le goulot.
+
+**Décodage semi-HMM** (`inference/semi_hmm.py`) : utilisé d'office par `predict.py` et `evaluate.py` quand le run a un
+`semihmm_params.json` (`--decoder regles` pour revenir aux règles ci-dessus). Au lieu d'appliquer des règles l'une après
+l'autre, il cherche le meilleur découpage du morceau **entier** en « pas de solo » / « solo de guitare » / « solo de
+sax »..., en combinant p(solo), p(instrument), la durée habituelle d'un solo et les enchaînements observés dans les
+annotations. 4 réglages au lieu de 7, pas de réentraînement. `train.py` le règle à la fin quand il y a plusieurs folds ;
+pour un run existant :
+
+```powershell
+.venv\Scripts\python.exe scripts/eval_semihmm.py --run outputs/runs/bigru_mert_panns_video
+```
+
+**Résultat (CV, modèle de base)**, pour deux entraînements du même modèle (A = `bigru_mert_panns_video`, B = le même
+réentraîné avec une autre graine) :
+
+| | A, règles | A, semi-HMM | B, règles | B, semi-HMM |
+|---|---|---|---|---|
+| F1 avec instrument, réglages choisis sur 4 folds et évalués sur le 5e | 0,547 | 0,601 | 0,463 | 0,491 |
+| F1 avec instrument, réglages choisis et évalués sur les mêmes vidéos (protocole de `cv_report.json`, optimiste) | 0,585 | 0,628 | 0,522 | 0,567 |
+| Solos enchaînés (≤ 3 s) fusionnés, sur 35 | 13 | 7 | 12 | 14 |
+
+Le semi-HMM a un meilleur F1 que les règles sur les deux entraînements (+0,05 et +0,03), mais il ne sépare mieux les
+solos enchaînés que sur A. Et **0,601 n'est pas une référence fiable** : entre A et B, le F1 change de 0,08 (règles) à
+0,11 (semi-HMM), plus que le gain du semi-HMM. Un écart de quelques centièmes entre deux modèles entraînés une seule
+fois ne permet donc pas de conclure, y compris pour les autres comparaisons de ce README.
+
+`cv_report.json` garde les scores des règles ; ceux du semi-HMM sont dans `semihmm_report.json`.
+
+**Modèle final = ensemble des 5 folds** (`inference/predictor.py`) : moyenne des probabilités des 5 modèles, décodage
+avec les paramètres choisis sur toutes les prédictions hors-fold. Pas de réentraînement sur tout le dev : il
+faudrait deviner le nombre d'époques sans validation, et la moyenne de 5 modèles est plus stable.
+
+**Métriques** (`evaluation/`) :
+
+| Niveau | Mesure |
+|---|---|
+| Fenêtres | AUC, AP, F1 de p(solo) (fenêtres à ±1 s d'une borne ignorées) |
+| Solos | un solo prédit et un solo annoté se correspondent si IoU ≥ 0,5 : précision, rappel, F1, **F1 avec le bon instrument** (le chiffre principal), erreur médiane sur le début et la fin |
+| Instrument seul | sur les solos **annotés** : tête apprise vs **baseline zero-shot**, exactitude et exactitude équilibrée |
+
+**Baseline zero-shot** (`baselines/zero_shot.py`, aucun entraînement) : probabilités AudioSet de PANNs + CLIP de la
+vidéo, regroupées par famille. PANNs entend tout le groupe (le piano qui accompagne un sax reste fort) : chaque famille
+est donc comparée à son niveau habituel dans le morceau, et la famille qui « monte » pendant le segment est retenue.
+
+**Baseline régression logistique** (`baselines/logistic.py`, `scripts/train_baseline.py`, CPU, quelques secondes
+par fold) : mêmes features, mêmes folds, même décodage et mêmes fichiers de sortie que le BiGRU, mais **sans modèle
+temporel**. Une régression logistique pour p(solo), une autre (multinomiale, classes équilibrées) pour l'instrument ;
+MERT = moyenne des 13 couches. Deux variantes :
+- `logreg_mert_panns_video` : chaque fenêtre de 0,5 s est classée seule ;
+- `logreg_ctx16_mert_panns_video` (`--context-s 16`) : on ajoute la moyenne des features sur ± 8 s.
+
+La comparaison avec le BiGRU (`cv_report.json`) dit ce qu'apporte la lecture du temps. Si la variante `ctx16`
+rattrape le BiGRU, c'est le contexte qui compte, pas l'architecture récurrente.
+
+**Normalisation de l'audio par morceau** (option `--song-norm` de `train.py` et `train_baseline.py`, ou
+`data.song_norm: true`) : MERT et PANNs sont centrés-réduits sur chaque vidéo (moyenne et écart-type sur toute la
+vidéo, par dimension). Il ne reste que ce qui change par rapport au reste du morceau, et les différences
+d'enregistrement entre concerts (1974 vs 2019) disparaissent. Sans ré-extraction, et applicable à une nouvelle vidéo.
+L'option est enregistrée dans le modèle et réappliquée par `predict.py` / `evaluate.py`. Les runs prennent le
+suffixe `_songnorm`. Ordre conseillé : baseline d'abord (quelques minutes), BiGRU ensuite si elle progresse.
+**Résultat (CV)** : moins bien que la base, F1 avec instrument 0,534 contre 0,585. Les faux positifs passent de 34
+à 55 et les fragments de 26 à 46. Le modèle apprend plus vite et sur-apprend plus tôt (meilleures époques 2 à 4
+contre 5 à 13). Les enregistrements récents (2010-2029) progressent (35 → 43 solos sur 66), mais les anciens
+(1970-1989) reculent (22 → 18 sur 43). Mettre chaque dimension à variance 1 dans un vieil enregistrement peu
+contrasté amplifie ses petites variations (bruit, public), que le modèle prend pour des solos.
+
+```powershell
+.venv\Scripts\python.exe scripts/train_baseline.py --folds all --modalities mert,panns,video --song-norm
+.venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns,video --song-norm
+```
+
+**Intros prises pour des solos** (branche `bigru-introduction`, `scripts/intro_report.py`). Run de référence
+`bigru_mert_panns_video`, semi-HMM fold par fold, annotations corrigées (76 vidéos, 180 solos) : 111 trouvés,
+43 faux positifs, 69 ratés, F1 avec instrument 0,635. « Début » = les 15 premières secondes de la vidéo.
+- **10 des 43 faux positifs sont des intros** : aucun solo annoté à cet endroit, 8 sur 10 durent de 18 à 35 s
+  (Sade *Smooth Operator*, Muddy Waters, Marcus Miller *Panther*...). Sur 58 vidéos qui ne commencent pas par un
+  solo, le modèle en prend une intro pour un solo dans 10. À réécouter : quelques-unes sont peut-être des solos non annotés.
+- 7 autres faux positifs commencent au début mais touchent un vrai solo (intro collée au solo, solos fusionnés).
+- Les **18 solos annotés au début** sont bien vus : 14 trouvés, 3 mal découpés, 1 seul pas vu (T-Bone Walker).
+
+Cause probable : le BiGRU apprend sur des extraits de 2 min tirés au hasard, dont la mémoire part de zéro comme au
+vrai début d'une vidéo ; et un extrait tiré uniformément couvre rarement les premières secondes. Il ne peut donc
+pas apprendre qu'un début de morceau est souvent une intro.
+
+Essayé, **non retenu** : un semi-HMM qui connaît le début de vidéo (probabilité de commencer par un solo, 24 %, et
+durée propre à ces solos, ~100 s contre 52 s). Résultat : 43 → 42 faux positifs, les 10 intros restent. Le réseau
+donne p(solo) ≈ 0,87 sur ces intros : ~30 points de score pour « solo » contre ~2 pour le début de vidéo. Le décodage
+ne corrige pas un réseau aussi sûr de lui sans règle forcée (retirer les solos de moins de ~40 s au début : 43 → 37).
+
+**Piste modèle, à entraîner** :
+- modalité **`pos`** (commit de `bigru-boundary`, jamais évaluée) : 4 valeurs par fenêtre, distance au début et à la
+  fin de la vidéo sur 30 s et 120 s, calculées sur la vidéo entière (justes aussi dans un extrait) ;
+- **extraits qui commencent au début** (`train.start_crop_p`, `--start-crop-p`) : 25 % des extraits d'entraînement
+  partent de 0:00, pour que le modèle voie des intros. 0 = tirages identiques à avant.
+
+**Plan de comparaison : 3 graines, à graine égale.** Un entraînement seul varie de 0,08 à 0,11 en F1 : une paire de
+runs ne permet pas de conclure. Le lanceur entraîne donc, pour les graines 1, 2 et 3, la **base** (sans `pos`) et
+**pos + 25 % d'extraits au début**, en les alternant (une paire comparable dès les deux premiers runs). Puis il
+compare les deux groupes (`scripts/compare_runs.py` : F1 avec instrument fold par fold, règles et semi-HMM, et AP,
+moyenne ± écart-type) et compte les intros (`scripts/intro_report.py`). Tout se refait avec les annotations
+actuelles : pas besoin du run de référence `bigru_mert_panns_video`, entraîné avant les corrections.
+
+| Runs (`-Only` / arguments) | Pour |
+|---|---|
+| 1, 3, 5 : `bigru_mert_panns_video_seed{1,2,3}` | la base, sans `pos` |
+| 2, 4, 6 : `bigru_mert_panns_video_pos_start25_seed{1,2,3}` | la piste complète |
+| 7, 8, 9 (pas lancés par défaut) : `bigru_mert_panns_video_pos_seed{1,2,3}` | `pos` seul, à faire seulement si la piste complète aide |
+
+```powershell
+.\scripts\train_intro.ps1                          # Windows (GPU NVIDIA pris d'office) : les 6 runs, puis les rapports
+.\scripts\train_intro.ps1 -Folds 0 -MaxEpochs 1 -Suffix _essai -Only 1,2    # essai rapide avant (quelques minutes)
+.\scripts\train_intro.ps1 -Only 7,8,9              # ensuite, si utile : pos seul
+```
+```bash
+./scripts/train_intro.sh                           # macOS / Linux, mêmes runs (garde le Mac éveillé)
+```
+`train.py` prend par défaut `cuda`, sinon `mps` (GPU des Mac Apple Silicon), sinon le CPU. Un run terminé
+(`semihmm_report.json` présent) est sauté : on peut relancer après une interruption. Résultats :
+`outputs/logs/intro_compare.log` (tableau des moyennes) et `outputs/logs/intro_report.log` (intros).
+Les runs de base `bigru_mert_panns_video_seed{1,2,3}` sont les mêmes que ceux des branches `bigru-songcenter` et
+`tcn` (même code, mêmes graines) : déjà calculés ailleurs, il suffit de copier leurs dossiers dans `outputs/runs/`
+pour qu'ils soient sautés.
+
+À juger sur le nombre d'**intros prises** (10 pour la référence) et les **solos du début trouvés** (14 sur 18), puis
+sur le F1 moyen : un écart plus petit que les écarts-types ne permet pas de conclure. La modalité `pos` est en
+opt-in : `model.modalities` du config ne change pas.
+
+### Deux scores : strict et avec la règle intro/solo
+
+**Constat.** On a réécouté les fausses alarmes du début des vidéos : ce sont des **intros qu'on peut confondre avec
+un solo** (un instrument seul au premier plan avant le thème), ou des **solos non annotés**. Ce sont des
+ambiguïtés d'annotation plus que des erreurs du modèle, et ni le modèle (`pos`, extraits au début) ni le décodage
+(semi-HMM qui connaît le début) n'arrivent à les distinguer.
+
+**Règle intro/solo** (`INTRO_START_S = 15` dans `evaluation/metrics.py`). Un solo prédit est une **« intro/solo »** si :
+1. il **commence dans les 15 premières secondes** de la vidéo ;
+2. il n'est **apparié à aucun** solo annoté (IoU < 0,5 avec tous) ;
+3. il ne **chevauche aucun** solo annoté.
+
+Dans le score **« avec intros »**, une intro/solo n'est **pas une fausse alarme** (elle est retirée des solos
+prédits). Rien d'autre ne change.
+
+**Limites, choisies pour que le score reste honnête :**
+- **Le score strict reste le score principal.** Il ne change pas, et c'est **lui qui sert à régler le décodage**
+  (`tune_params`, choix du semi-HMM fold par fold). Le score « avec intros » est une **deuxième lecture des mêmes
+  prédictions**, jamais un objectif : sinon le décodage apprendrait que prédire un solo au début est gratuit.
+- **C'est un changement de règle de comptage, pas une amélioration du modèle.** Les deux scores sont toujours
+  donnés ensemble, avec le **nombre de prédictions non comptées**.
+- **À sens unique** : un vrai solo du début **raté** compte toujours comme raté. Seules les prédictions en trop sont
+  excusées.
+- **Une prédiction qui touche un solo annoté reste une erreur** (solo mal découpé, intro fusionnée avec le solo).
+- **15 s n'a pas été réglé sur les erreurs** : c'est le « début » déjà utilisé par `intro_report.py` avant ce choix.
+  **Pas de limite de durée** (ce serait un seuil arbitraire de plus) : une prédiction qui commence à 7 s et dure 2 min
+  est excusée ; c'est visible dans le nombre de prédictions non comptées.
+- **Elle cache aussi les vraies fausses alarmes du début.** Sur le dev, on les a écoutées ; sur le test, on ne pourra
+  pas le vérifier sans regarder les prédictions. La règle étant automatique, elle s'applique au test sans choix à la
+  main.
+- **Les solos oubliés trouvés à l'écoute** doivent être **ajoutés au CSV comme vrais solos** (correction
+  d'annotation, utile aussi à l'apprentissage) : la règle sert aux intros ambiguës, pas à corriger les annotations.
+
+**Où on la voit :** `train.py` / `evaluate.py` (ligne « Avec la règle intro/solo »), `eval_semihmm.py`
+(« + règle intro/solo », écrit `f1_inst_intro`, `f1_intro`, `precision_intro`, `n_intro` dans
+`semihmm_report.json`), `compare_runs.py` (colonne « semi-HMM + intro/solo », moyenne ± écart-type),
+`intro_report.py` (colonne « F1 inst + intro/solo »). **Pas besoin de réentraîner** : relancer
+`scripts/eval_semihmm.py --run <run>` (quelques minutes) ajoute les deux scores à un run existant.
+
+**En sortie** (`predict.py`, JSON et CSV) : chaque solo prédit a une colonne **`type`** : `intro_solo` s'il commence
+dans les 15 premières secondes (on ne peut pas trancher : intro ou solo), sinon `solo`. **Il est gardé** avec ses
+timecodes et son instrument, pour pouvoir l'intégrer quand même aux archives ; le tableau affiché le signale.
+
+**Résultat sur le meilleur modèle actuel** (`bigru_mert_panns_video`, mert + panns + vidéo, annotations corrigées,
+76 vidéos, 180 solos ; mêmes prédictions et mêmes réglages pour les deux scores) :
+
+| Fold par fold (chiffre honnête) | F1 inst strict | F1 inst + intro/solo | Écart | Précision strict → intro/solo | Non comptés |
+|---|---|---|---|---|---|
+| **semi-HMM** | **0,635** | **0,654** | +0,019 | 0,721 → 0,771 | 10 / 154 prédits |
+| règles | 0,599 | 0,617 | +0,018 | 0,652 → 0,695 | 10 / 164 prédits |
+
+Le rappel ne change pas (0,617 avec le semi-HMM : 111 solos trouvés sur 180). Les 10 intro/solo non comptées sont
+celles listées par `intro_report.py` (Sade, Van Morrison ×2, Lonnie Liston Smith ×2, Muddy Waters, Marcus Miller,
+Jacob Collier, Gary Moore, Dédé Ceccarelli), dont une qui dure 78 s (Lonnie Liston Smith, 15 → 93 s).
+Un seul entraînement : pour la moyenne sur 3 graines, relancer `eval_semihmm.py` sur les runs `..._seed{1,2,3}`
+puis `compare_runs.py`.
+
+### Diagnostic des erreurs (`scripts/diagnose_errors.py`)
+
+Donne **une cause à chaque solo annoté** et un type à chaque fausse alarme, pour un run (semi-HMM, réglages choisis
+fold par fold ; lancer `eval_semihmm.py` avant). Écrit `<run>/diagnostic.json`, lu par `compare_runs.py`.
+
+```powershell
+.venv\Scripts\python.exe scripts/diagnose_errors.py --run outputs/runs/bigru_mert_panns_video
+```
+
+Meilleur modèle actuel (`bigru_mert_panns_video`, 180 solos, F1 inst 0,635) :
+
+| Cause | Solos |
+|---|---|
+| trouvé, bon instrument | 106 (59 %) |
+| mauvais instrument | 5 |
+| **fusionné** avec un solo voisin (une prédiction couvre >= 50 % des deux) | **29** |
+| **mal découpé** (touché, IoU < 0,5) | **14** |
+| pas détecté, mais le réseau l'entend (p(solo) >= 0,5 sur >= 50 % des fenêtres) : supprimé par le décodage | 2 (+1 à moitié) |
+| pas détecté, le réseau ne l'entend pas | 23 (Dr Feelgood ×4, Elton John ×3, Mira, Polo Hofer, Mahavishnu, Don Burrows ×2...) |
+
+Fausses alarmes (43) : 24 **touchent un solo annoté** (débordement, fusion), 10 au début de la vidéo (règle
+intro/solo), 9 isolées (p(solo) 0,52 à 0,83 : peut-être des solos non annotés, à écouter).
+
+- **Les frontières sont le premier problème** : 43 solos ratés (fusionnés ou mal découpés) et 24 fausses alarmes.
+- **Solos courts** (< 30 s) : 15 trouvés sur 51 (14 fusionnés, 13 pas entendus, 5 mal découpés, 2 supprimés par le
+  décodage). Au-delà de 2 min : 93 % trouvés.
+- **Le décodage n'est pas en cause** : sans aucune pénalité par solo (`solo_cost = 0`), +3 solos courts trouvés mais
+  +18 fausses alarmes ; le meilleur `solo_cost` fixe ne gagne que ~0,01, sur les mêmes données (optimiste).
+- **Solos fusionnés où l'instrument change** : 15 des 29. Le réseau ne voit le changement que dans 2 enchaînements
+  sur 7 (basse courte prise pour le sax chez Sade, synthé pris pour une guitare chez Deep Purple, clarinette pour
+  des cuivres...) : couper au changement d'instrument prédit ne récupérerait presque rien.
+
+### Piste « frontières » (branche `bigru-frontieres`, à entraîner)
+
+**Constat.** Sur les 104 paires de solos consécutifs du dev, 22 sont collées (aucun trou), et **11 ont un trou de
+moins de 2 s, entièrement ignoré à l'entraînement** (marge de ±1 s autour de chaque borne, pour des timecodes
+approximatifs) : le modèle n'apprend jamais qu'il y a une coupure. Dans les trous plus longs, il reste souvent sûr
+qu'un solo continue (p(solo) 0,8 à 0,97 dans 8 trous sur 13).
+
+**Changement, à l'entraînement seulement** (`--gap-weight W`, `train.gap_weight`, 1 = comme avant) :
+1. dans un trou de moins de 2 × la marge entre deux solos, la **fenêtre du milieu** est gardée dans la loss (label
+   « pas solo ») ;
+2. les fenêtres **hors solo à moins de 10 s d'un solo** (`--gap-near-s`) pèsent **W fois plus** dans la loss solo :
+   trous entre deux solos et débordements avant / après. Le modèle est plus puni quand il prolonge un solo ou en
+   fusionne deux.
+
+La **validation ne change pas** (mêmes labels, même masque, sans poids) : choix de l'époque, réglage du décodage et
+scores restent comparables à la base. Les solos **collés** (22 paires) ne sont pas visés : sans trou, seul un
+changement de soliste les sépare.
+
+```powershell
+.\scripts\train_frontieres.ps1                       # 6 runs : base et gapw3, graines 1-3, puis diagnostics + comparaison
+.\scripts\train_frontieres.ps1 -Folds 0,1 -MaxEpochs 1 -Suffix _essai -Only 1,2   # essai rapide avant
+```
+```bash
+./scripts/train_frontieres.sh                        # macOS / Linux ; ./scripts/train_frontieres.sh 2 4 6 si la base est faite
+```
+Résultat : `outputs/logs/frontieres_compare.log`. À juger d'abord sur les **solos fusionnés, mal découpés et
+fausses alarmes qui touchent un solo** (lignes « Erreurs de frontières »), puis sur le F1 moyen.
+
+**Attention** : les chiffres de validation sont un peu optimistes (le seuil et l'arrêt sont choisis sur la
+validation). Le chiffre honnête est celui du test, à calculer une seule fois, quand tous les choix sont faits.
 
 ## Pistes vidéo à discuter
 

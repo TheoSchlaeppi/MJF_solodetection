@@ -38,7 +38,7 @@ class Recording:
     video_filename: str
     audio_filename: str
     period: str
-    split: str  # "test" ou "dev"
+    split: str  # "test", "dev", "train" (données ajoutées, toujours en train) ou "exclu"
     fold: int | None  # fold de validation croisée (None pour le test)
     solos: list[Solo] = field(default_factory=list)
 
@@ -62,6 +62,8 @@ def load_recordings(csv_path: str | Path, fps: float = DEFAULT_FPS) -> list[Reco
                     split=row.get("split", "").strip(),
                     fold=int(fold) if fold else None,
                 )
+            if not row["recording_tc_in"].strip():   # vidéo sans solo : une ligne sans timecodes
+                continue
             recs[key].solos.append(
                 Solo(
                     start_s=timecode_to_seconds(row["recording_tc_in"], fps),

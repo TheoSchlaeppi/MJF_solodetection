@@ -4,7 +4,9 @@ data:
   audio_dir: raw/audio   # non utilisé : les .mp4.wav sont de l'AAC illisible, l'audio est lu dans les vidéos
   annotations_csv: raw/solos_timecodes_split.csv   # colonnes split/fold (scripts/make_splits.ps1)
   features_dir: features
+  video_features: video_v2   # sous-dossier des 24 features vidéo brutes (vitesses corrigées)
   window_s: 0.5
+  song_norm: false   # true = MERT et PANNs centrés-réduits par vidéo (scripts/train*.py --song-norm)
 
 audio:
   mert: true
@@ -19,9 +21,31 @@ video:
   yolo_world: false
 
 model:
-  temporal: bigru   # bigru | tcn
-  proj_dim: 64
-  modality_dropout: 0.3
+  temporal: bigru   # seul implémenté (models/temporal.py)
+  modalities: [mert, panns, video, panns_ctx]   # ablations : scripts/train.py --modalities mert,panns,video
+  # panns_ctx = contraste au morceau + voix (21 valeurs, depuis les probas PANNs du cache, sans ré-extraction)
+  proj_dim: 64      # chaque modalité projetée sur 64 valeurs
+  hidden: 64        # BiGRU : 64 par direction
+  layers: 2
+  dropout: 0.3
+  modality_dropout: 0.3   # proba de masquer une modalité par extrait (au moins une gardée)
+
+train:
+  crop_s: 120          # extraits aléatoires de 2 min (un solo dure ~1 min) ; validation sur la vidéo entière
+  start_crop_p: 0.0    # part des extraits qui commencent au début de la vidéo, pour voir des intros (--start-crop-p)
+  batch_size: 16
+  steps_per_epoch: 50
+  max_epochs: 150
+  select_on: loss      # meilleure époque choisie sur : loss | ap (p(solo)) | ap_inst (+ instrument). ap testé : pire
+  patience: 20         # arrêt si ce critère ne progresse plus depuis 20 époques
+  lr: 0.001
+  weight_decay: 0.01
+  inst_loss_weight: 0.5   # loss = BCE(solo) + 0,5 x CE(instrument, fenêtres de solo seulement)
+  ignore_margin_s: 1.0    # fenêtres ignorées autour des bornes de solo (timecodes approximatifs)
+  seed: 42
+
+postprocess:
+  grid: null   # null = grille par défaut (inference/postprocess.py), choisie sur la validation
 
 split:
   # Découpage déjà calculé dans annotations_csv (groupé par concert, stratifié par période).

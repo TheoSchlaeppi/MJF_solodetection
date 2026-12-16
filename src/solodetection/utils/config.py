@@ -6,5 +6,5 @@ import yaml
 
 
 def load_config(path: str | Path) -> dict:
-    with open(path) as f:
+    with open(path, encoding="utf-8") as f:  # le config a des accents ; Windows lirait en cp1252
         return yaml.safe_load(f)
