@@ -53,7 +53,7 @@ def video_family_probs(video_raw: np.ndarray, names: list[str]) -> np.ndarray:
 def _relative(fam: np.ndarray, sl: slice) -> np.ndarray:
     """(segment mean − song mean) / song std, per family (NaNs ignored)."""
     with np.errstate(invalid="ignore"), warnings.catch_warnings():
-        warnings.simplefilter("ignore", RuntimeWarning)  # « Mean of empty slice » : famille absente
+        warnings.simplefilter("ignore", RuntimeWarning)  # "Mean of empty slice": family missing
         mu, sd = np.nanmean(fam, axis=0), np.nanstd(fam, axis=0)
         seg = np.nanmean(fam[sl], axis=0)
     return (seg - mu) / np.where(sd > 1e-6, sd, 1.0)

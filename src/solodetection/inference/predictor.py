@@ -32,7 +32,7 @@ class Ensemble:
         self.run_dir = Path(run_dir)
         paths = sorted(self.run_dir.glob("fold*/model.pt"))
         if not paths:
-            raise FileNotFoundError(f"Aucun modèle dans {self.run_dir}/fold*/model.pt (lancer scripts/train.py)")
+            raise FileNotFoundError(f"No model in {self.run_dir}/fold*/model.pt (run scripts/train.py)")
         self.device = device
         self.members = []
         for p in paths:
@@ -54,7 +54,7 @@ class Ensemble:
             self.params, self.prior = load_semi_hmm(hmm_path)
         elif params_path.exists():
             self.params = DecodeParams(**json.loads(params_path.read_text(encoding="utf-8")))
-        else:  # un seul fold entraîné : ses propres paramètres
+        else:  # a single trained fold: its own parameters
             self.params = DecodeParams(**ck0["decode_params"])
 
     def probabilities(self, name: str, raw: dict) -> tuple[np.ndarray, np.ndarray]:

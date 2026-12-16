@@ -45,23 +45,23 @@ def select_recordings(args, cfg: dict):
     if args.split:
         recs = [r for r in recs if r.split == args.split]
     counts = Counter((r.split, r.fold) for r in recs)
-    print(f"{len(recs)} enregistrements dans le CSV :",
+    print(f"{len(recs)} records in the CSV:",
           ", ".join(f"{s}{'' if f is None else f' f{f}'}={n}" for (s, f), n in sorted(counts.items(), key=str)))
 
-    # L'audio est lu directement dans les vidéos .mp4 : les .mp4.wav du dataset contiennent
-    # de l'AAC copié tel quel dans un conteneur WAV, que ni libsndfile ni ffmpeg ne décodent proprement.
+    # Audio is read directly from the .mp4 videos: the dataset's .mp4.wav files contain
+    # AAC copied as is into a WAV container, which neither libsndfile nor ffmpeg decode cleanly.
     video_dir = root / cfg["data"]["videos_dir"]
     found, missing = find_files(video_dir, [r.video_filename for r in recs])
     if missing:
-        print(f"ATTENTION : {len(missing)} vidéos du CSV introuvables dans {video_dir} :")
+        print(f"WARNING: {len(missing)} CSV videos not found in {video_dir}:")
         for name in missing:
             print(f"  - {name}")
     recs = [r for r in recs if r.video_filename in found]
     if not recs:
         n_files = sum(1 for p in video_dir.rglob("*") if p.is_file()) if video_dir.is_dir() else 0
-        where = f"{n_files} fichiers dans {video_dir}" if video_dir.is_dir() else f"{video_dir} n'existe pas"
-        raise SystemExit(f"Aucune vidéo du CSV trouvée ({where}). "
-                         f"Vérifier MJF_DATA_ROOT dans .env et videos_dir dans {args.config}.")
+        where = f"{n_files} files in {video_dir}" if video_dir.is_dir() else f"{video_dir} does not exist"
+        raise SystemExit(f"No CSV video found ({where}). "
+                         f"Check MJF_DATA_ROOT in .env and videos_dir in {args.config}.")
     if args.limit:
         recs = recs[: args.limit]
     return root, recs, found
@@ -79,7 +79,7 @@ def build_mert(args, cfg: dict):
         device=args.device,
     )
     extractor = MertExtractor(mert_cfg)
-    print(f"Modèle {model} sur {extractor.device}")
+    print(f"Model {model} on {extractor.device}")
     return f"mert/{model.split('/')[-1]}", extractor, lambda path: {"emb": extractor.extract_file(path)}
 
 
@@ -92,7 +92,7 @@ def build_panns(args, cfg: dict):
         device=args.device,
     )
     extractor = PannsExtractor(panns_cfg)
-    print(f"PANNs Cnn14 sur {extractor.device} (contexte {panns_cfg.context_s} s par fenêtre)")
+    print(f"PANNs Cnn14 on {extractor.device} (context {panns_cfg.context_s} s per window)")
     return extractor.name, extractor, extractor.extract_file
 
 
@@ -109,12 +109,12 @@ def run(args, cfg: dict) -> None:
         tag = f"[{i}/{len(recs)}] {rec.split}{'' if rec.fold is None else f' f{rec.fold}'}"
         out = feature_file(features_dir, subdir, rec.video_filename)
         if out.exists() and not args.overwrite:
-            print(f"{tag} déjà fait : {out.name}")
+            print(f"{tag} already done: {out.name}")
             continue
         try:
             arrays = extract(found[rec.video_filename])
         except RuntimeError as e:
-            print(f"{tag} ÉCHEC {rec.video_filename}\n{e}")
+            print(f"{tag} FAILED {rec.video_filename}\n{e}")
             failed.append(rec.video_filename)
             continue
         meta = {**extractor.metadata(), "source": rec.video_filename, "recording_key": rec.recording_key}
@@ -123,7 +123,7 @@ def run(args, cfg: dict) -> None:
         print(f"{tag} {rec.video_filename} -> {shapes}")
 
     if failed:
-        print(f"\n{len(failed)} fichier(s) en échec :")
+        print(f"\n{len(failed)} file(s) failed:")
         for name in failed:
             print(f"  - {name}")
         raise SystemExit(1)
@@ -133,11 +133,11 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--config", type=Path, default=repo_path("configs/default.yaml"))
     parser.add_argument("--extractor", choices=sorted(BUILDERS), required=True)
-    parser.add_argument("--model", default=None, help="MERT : modèle HF (défaut : celui du config)")
-    parser.add_argument("--split", choices=["dev", "test"], default=None, help="N'extraire qu'un split")
-    parser.add_argument("--chunk-s", type=float, default=10.0, help="MERT : durée des morceaux (s)")
+    parser.add_argument("--model", default=None, help="MERT: HF model (default: the one in the config)")
+    parser.add_argument("--split", choices=["dev", "test"], default=None, help="Extract only one split")
+    parser.add_argument("--chunk-s", type=float, default=10.0, help="MERT: chunk duration (s)")
     parser.add_argument("--device", default=None)
-    parser.add_argument("--limit", type=int, default=0, help="Ne traiter que N fichiers (debug)")
+    parser.add_argument("--limit", type=int, default=0, help="Process only N files (debug)")
     parser.add_argument("--overwrite", action="store_true")
     args = parser.parse_args()
 

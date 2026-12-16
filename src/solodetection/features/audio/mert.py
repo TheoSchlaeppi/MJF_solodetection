@@ -22,21 +22,21 @@ from solodetection.features.audio.io import load_audio
 from solodetection.features.windowing import DEFAULT_WINDOW_S, n_windows
 
 MERT_SR = 24_000
-MERT_HOP = 320  # produit des strides du CNN d'entrée -> 75 trames/s
+MERT_HOP = 320  # product of the input CNN strides -> 75 frames/s
 DEFAULT_MODEL = "m-a-p/MERT-v1-95M"
-# Version figée du dépôt HF (poids + code distant) pour la reproductibilité.
+# Pinned version of the HF repo (weights + remote code) for reproducibility.
 DEFAULT_REVISION = "12af15fef9d0ac838c3f475bfbbf26d2060dd4f5"
 
 
 @dataclass
 class MertConfig:
     model_name: str = DEFAULT_MODEL
-    revision: str | None = DEFAULT_REVISION  # None = dernière version du dépôt
+    revision: str | None = DEFAULT_REVISION  # None = latest version of the repo
     window_s: float = DEFAULT_WINDOW_S
     chunk_s: float = 10.0
     context_s: float = 2.5
-    layers: list[int] | None = None  # None = toutes les couches cachées
-    device: str | None = None  # None = cuda si disponible, sinon cpu
+    layers: list[int] | None = None  # None = all hidden layers
+    device: str | None = None  # None = cuda if available, else cpu
     save_dtype: str = "float16"
 
 
@@ -111,7 +111,7 @@ class MertExtractor:
         n = len(wav)
         n_win = n_windows(n / sr, cfg.window_s)
         chunk, ctx = int(cfg.chunk_s * sr), int(cfg.context_s * sr)
-        min_len = sr  # évite les segments trop courts pour le CNN d'entrée
+        min_len = sr  # avoids segments too short for the input CNN
 
         sums, counts = None, np.zeros(n_win, dtype=np.int64)
         for core_start in range(0, n, chunk):

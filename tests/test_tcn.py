@@ -30,22 +30,22 @@ def make_tcn(**kw):
 
 def test_tcn_shapes_and_receptive_field():
     tcn = TCN(5, channels=12, kernel=3, dilations=(1, 2, 4), dropout=0.0).eval()
-    assert tcn.receptive_field == 15 and tcn.out_dim == 12          # 1 + 2 x (1 + 2 + 4) fenêtres
+    assert tcn.receptive_field == 15 and tcn.out_dim == 12          # 1 + 2 x (1 + 2 + 4) windows
     x = torch.zeros(1, 60, 5)
     base = tcn(x, torch.tensor([60]))
-    x[0, 30] = 5.0                                                   # impulsion à t = 30
+    x[0, 30] = 5.0                                                   # impulse at t = 30
     diff = (tcn(x, torch.tensor([60])) - base).abs().sum(-1)[0]
     changed = torch.nonzero(diff > 1e-6).squeeze(1)
-    assert changed.min() == 30 - 7 and changed.max() == 30 + 7       # ±7 fenêtres, centré (non causal)
+    assert changed.min() == 30 - 7 and changed.max() == 30 + 7       # ±7 windows, centered (non-causal)
 
 
 def test_tcn_padding_is_zeroed_and_does_not_leak():
     tcn = TCN(5, channels=12, dilations=(1, 2, 4, 8), dropout=0.0).eval()
     x = torch.randn(2, 40, 5)
     out = tcn(x, torch.tensor([40, 25]))
-    assert (out[1, 25:] == 0).all()                                  # padding remis à zéro
+    assert (out[1, 25:] == 0).all()                                  # padding set back to zero
     x2 = x.clone()
-    x2[1, 25:] = 100.0                                               # le contenu du padding ne compte pas
+    x2[1, 25:] = 100.0                                               # the padding content does not matter
     assert torch.allclose(tcn(x2, torch.tensor([40, 25]))[1, :25], out[1, :25], atol=1e-5)
     alone = tcn(x[1:, :25], torch.tensor([25]))
     assert torch.allclose(alone[0], out[1, :25], atol=1e-5)
@@ -59,7 +59,7 @@ def test_detector_padding_does_not_change_predictions():
     with torch.no_grad():
         batched = torch.sigmoid(m(b["feats"], b["lengths"])[0])[0, :20].numpy()
     assert np.allclose(alone, batched, atol=1e-5)
-    solo, _ = m({**b["feats"], "video": None}, b["lengths"])        # vidéo absente : pas d'erreur
+    solo, _ = m({**b["feats"], "video": None}, b["lengths"])        # video missing: no error
     assert torch.isfinite(solo).all()
 
 
@@ -93,7 +93,7 @@ def test_tcn_learns_and_checkpoint_roundtrip(tmp_path):
                  "cpu", log=lambda *_: None)
     assert info["history"][info["best_epoch"] - 1]["val_ap"] > 0.9
     ps, _ = predict(m, val_seqs[0], "cpu")
-    assert ps[25:45].mean() > ps[60:].mean() + 0.3                  # le solo ressort
+    assert ps[25:45].mean() > ps[60:].mean() + 0.3                  # the solo stands out
 
     save_checkpoint(tmp_path / "m.pt", m, families=list(FAMILIES))
     m2, ck = load_checkpoint(tmp_path / "m.pt")

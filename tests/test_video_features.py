@@ -17,7 +17,7 @@ from solodetection.features.video import framing  # noqa: E402
 from solodetection.features.video.instruments import FAMILY_COLUMNS, MUSICIAN_LABELS, family_probs  # noqa: E402
 from solodetection.features.video.video_features import FEATURE_NAMES, compute_video_features  # noqa: E402
 
-W, H, FPS, STRIDE, N_AN = 640, 480, 25.0, 2, 50   # 50 images analysées = 100 images = 4 s = 8 fenêtres
+W, H, FPS, STRIDE, N_AN = 640, 480, 25.0, 2, 50   # 50 analyzed frames = 100 frames = 4 s = 8 windows
 
 
 def person(cx, cy, wrist_dx=0.0, wrist_dy=0.0, scale=1.0, profile=False):
@@ -29,7 +29,7 @@ def person(cx, cy, wrist_dx=0.0, wrist_dy=0.0, scale=1.0, profile=False):
     k[0] = (cx, cy - 30 * s)                                   # nez
     k[1], k[2] = (cx - 8 * s, cy - 36 * s), (cx + 8 * s, cy - 36 * s)  # yeux
     k[3], k[4] = (cx - 14 * s, cy - 32 * s), (cx + 14 * s, cy - 32 * s)
-    k[5], k[6] = (cx - half_sh, cy), (cx + half_sh, cy)        # épaules
+    k[5], k[6] = (cx - half_sh, cy), (cx + half_sh, cy)        # shoulders
     k[7], k[8] = (cx - 25 * s, cy + 25 * s), (cx + 25 * s, cy + 25 * s)
     k[9] = (cx - 20 * s + wrist_dx, cy + 45 * s + wrist_dy)    # poignet gauche
     k[10] = (cx + 20 * s + wrist_dx, cy + 45 * s + wrist_dy)   # poignet droit
@@ -57,7 +57,7 @@ def make_tracks(people_at, cuts=(), extra=None):
             rows["kpt_conf"].append(np.full(17, 0.9))
             rows["shot"].append(shot_of[p])
     tracks = {k: np.asarray(v, dtype=np.float32) for k, v in rows.items()}
-    tracks["box_xyxyn"] = tracks["box_xyxyn"].reshape(-1, 4)       # formes correctes même sans personne
+    tracks["box_xyxyn"] = tracks["box_xyxyn"].reshape(-1, 4)       # correct shapes even with no person
     tracks["kpt_xyn"] = tracks["kpt_xyn"].reshape(-1, 17, 2)
     tracks["kpt_conf"] = tracks["kpt_conf"].reshape(-1, 17)
     for k in ("frame", "track_id", "shot"):
@@ -128,14 +128,14 @@ def test_tiny_person_gets_no_speed():
 def test_no_speed_across_cut():
     """At a cut, same ID but new person (wrists elsewhere): no false speed peak."""
     def people(p, t):
-        dy = 0.0 if p < 25 else -60.0  # saut énorme de la position relative des poignets
+        dy = 0.0 if p < 25 else -60.0  # huge jump in the relative wrist position
         return [(1, *person(320, 150, wrist_dy=dy), 0.9)]
     Xcut, _ = compute_video_features(make_tracks(people, cuts=[25]))
     Xnocut, _ = compute_video_features(make_tracks(people))
-    w = int((25 * STRIDE / FPS) // 0.5)  # fenêtre du cut
+    w = int((25 * STRIDE / FPS) // 0.5)  # window of the cut
     assert col(Xcut, "cut_in_window")[w] == 1 and col(Xcut, "cut_in_window").sum() == 1
     assert col(Xcut, "main_wrist_speed").max() < 1e-6
-    assert col(Xnocut, "main_wrist_speed")[w] > 1.0       # sans gestion du cut, faux pic
+    assert col(Xnocut, "main_wrist_speed")[w] > 1.0       # without cut handling, false peak
     assert col(Xcut, "main_id_stable")[w] < 1.0
 
 
@@ -143,7 +143,7 @@ def test_audience_head_is_not_main_person():
     def people(p, t):
         musician = (1, *person(320, 120), 0.9)
         k, _ = person(320, 450, scale=3)
-        head_box = np.array([100, 0.7 * H, 600, H])          # énorme, collée au bord bas
+        head_box = np.array([100, 0.7 * H, 600, H])          # huge, stuck to the bottom edge
         return [musician, (2, k, head_box, 0.95)]
     X, _ = compute_video_features(make_tracks(people))
     assert np.allclose(col(X, "n_persons"), 1.0)
@@ -164,7 +164,7 @@ def test_dominance_and_motion_share():
     X, _ = compute_video_features(make_tracks(people))
     assert np.allclose(col(X, "n_persons"), 2.0)
     assert 0.7 < col(X, "main_dominance").mean() < 0.9      # 1 / (1 + 0.25)
-    assert col(X, "motion_share_top")[1:].min() > 0.99       # seul le musicien 1 bouge
+    assert col(X, "motion_share_top")[1:].min() > 0.99       # only musician 1 moves
 
 
 def test_hands_near_face_for_wind_players():

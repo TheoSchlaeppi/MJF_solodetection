@@ -121,7 +121,7 @@ def train(model: SoloDetector, train_seqs: list[Sequence], val_seqs: list[Sequen
     cw = torch.tensor(class_weights(train_seqs, K), dtype=torch.float32, device=device)
     opt = torch.optim.AdamW(model.parameters(), lr=c["lr"], weight_decay=c["weight_decay"])
     crop = max(1, int(round(c["crop_s"] / window_s)))
-    select_on = c["select_on"] if val_seqs else "loss"   # sans validation : la loss de train
+    select_on = c["select_on"] if val_seqs else "loss"   # without validation: the train loss
     if select_on not in SELECT_ON:
         raise ValueError(f"select_on = {select_on!r} inconnu (possibles : {SELECT_ON})")
 
@@ -148,7 +148,7 @@ def train(model: SoloDetector, train_seqs: list[Sequence], val_seqs: list[Sequen
         else:
             bad += 1
         nan = float("nan")
-        log(f"  époque {epoch:3d} | train {np.mean(tr):.4f} | val {val['loss']:.4f} "
+        log(f"  epoch {epoch:3d} | train {np.mean(tr):.4f} | val {val['loss']:.4f} "
             f"(bce {val.get('bce', nan):.4f}, ce {val.get('ce', nan):.4f}) | "
             f"AP {val.get('ap', nan):.3f} inst {val.get('inst_bacc', nan):.3f}"
             f"{' *' if improved else ''} | {time.time() - t0:.1f} s")

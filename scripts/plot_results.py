@@ -24,19 +24,19 @@ import matplotlib.pyplot as plt  # noqa: E402
 
 from solodetection.utils.paths import repo_path  # noqa: E402
 
-BLUE, ORANGE = "#257de0", "#f47230"          # palette validée (dataviz), BiGRU / baseline
+BLUE, ORANGE = "#257de0", "#f47230"          # validated palette (dataviz), BiGRU / baseline
 INK, INK2, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
-LABELS = {   # nom lisible ; les runs inconnus gardent leur nom de dossier
-    "bigru_mert_panns_video": "BiGRU (MERT + PANNs + vidéo)",
-    "bigru_mert_panns_video_panns_ctx": "BiGRU + contraste/voix (panns_ctx)",
-    "bigru_ap": "BiGRU, époque choisie sur l'AP",
-    "bigru_reg": "BiGRU plus petit (régularisé)",
-    "bigru_mert_panns_video_songnorm": "BiGRU, audio normalisé par morceau",
-    "logreg_mert_panns_video": "Rég. logistique (fenêtre seule)",
-    "logreg_ctx16_mert_panns_video": "Rég. logistique + contexte ±8 s",
-    "logreg_mert_panns_video_songnorm": "Rég. logistique, audio normalisé",
+LABELS = {   # readable name; unknown runs keep their folder name
+    "bigru_mert_panns_video": "BiGRU (MERT + PANNs + video)",
+    "bigru_mert_panns_video_panns_ctx": "BiGRU + contrast/voice (panns_ctx)",
+    "bigru_ap": "BiGRU, epoch chosen on AP",
+    "bigru_reg": "Smaller BiGRU (regularized)",
+    "bigru_mert_panns_video_songnorm": "BiGRU, audio normalized per song",
+    "logreg_mert_panns_video": "Logistic reg. (single window)",
+    "logreg_ctx16_mert_panns_video": "Logistic reg. + ±8 s context",
+    "logreg_mert_panns_video_songnorm": "Logistic reg., normalized audio",
 }
-LEFT_LABELS = {LABELS["bigru_mert_panns_video_songnorm"]}   # étiquettes placées à gauche du point (panneau b)
+LEFT_LABELS = {LABELS["bigru_mert_panns_video_songnorm"]}   # labels placed left of the point (panel b)
 
 
 def load_runs(runs_dir: Path) -> list[dict]:
@@ -69,11 +69,11 @@ def main() -> int:
 
     runs = sorted(load_runs(Path(args.runs)), key=lambda r: r["f1_inst"])
     if not runs:
-        raise SystemExit(f"Aucun cv_report.json dans {args.runs}")
+        raise SystemExit(f"No cv_report.json in {args.runs}")
     fig, (a, b) = plt.subplots(1, 2, figsize=(13, 0.42 * len(runs) + 2.6), gridspec_kw={"width_ratios": [1.25, 1]})
     fig.patch.set_facecolor("white")
 
-    # (a) barres horizontales, triées, valeur écrite au bout
+    # (a) horizontal bars, sorted, value written at the end
     y = range(len(runs))
     a.barh(y, [r["f1_inst"] for r in runs], height=0.6, color=[ORANGE if r["baseline"] else BLUE for r in runs],
            edgecolor="white", linewidth=2)
@@ -81,21 +81,21 @@ def main() -> int:
         a.text(r["f1_inst"] + 0.006, i, f"{r['f1_inst']:.3f}", va="center", fontsize=9, color=INK)
     a.set_yticks(list(y), [r["name"] for r in runs], fontsize=9, color=INK)
     a.set_xlim(0, max(r["f1_inst"] for r in runs) * 1.15)
-    a.set_xlabel("F1 des solos avec le bon instrument (IoU ≥ 0,5)", fontsize=9, color=INK2)
-    a.set_title("(a) Chiffre principal, validation croisée 5 folds", fontsize=10, color=INK, loc="left")
+    a.set_xlabel("F1 of solos with the right instrument (IoU ≥ 0.5)", fontsize=9, color=INK2)
+    a.set_title("(a) Main figure, 5-fold cross-validation", fontsize=10, color=INK, loc="left")
     a.grid(axis="x", color=GRID, linewidth=0.8)
     style(a)
 
-    # (b) AP par fenêtre vs F1 avec instrument, chaque point étiqueté
+    # (b) window AP vs F1 with instrument, each point labeled
     for r in runs:
         b.scatter(r["ap"], r["f1_inst"], s=70, color=ORANGE if r["baseline"] else BLUE,
                   edgecolor="white", linewidth=2, zorder=3)
-        left = r["name"] in LEFT_LABELS                # sinon chevauche l'étiquette d'un voisin
+        left = r["name"] in LEFT_LABELS                # otherwise overlaps a neighbor's label
         b.annotate(r["name"], (r["ap"], r["f1_inst"]), xytext=(-8, -3) if left else (6, 4),
                    textcoords="offset points", ha="right" if left else "left", fontsize=8, color=INK2)
-    b.set_xlabel("AP par fenêtre de 0,5 s (p(solo))", fontsize=9, color=INK2)
-    b.set_ylabel("F1 avec instrument", fontsize=9, color=INK2)
-    b.set_title("(b) Mieux par fenêtre ≠ mieux en solos", fontsize=10, color=INK, loc="left")
+    b.set_xlabel("AP per 0.5 s window (p(solo))", fontsize=9, color=INK2)
+    b.set_ylabel("F1 with instrument", fontsize=9, color=INK2)
+    b.set_title("(b) Better per window ≠ better on solos", fontsize=10, color=INK, loc="left")
     xs = [r["ap"] for r in runs]
     b.set_xlim(min(xs) - 0.02, max(xs) + 0.09)
     b.grid(color=GRID, linewidth=0.8)
@@ -103,9 +103,9 @@ def main() -> int:
 
     handles = [plt.Line2D([], [], marker="s", ls="", color=BLUE, markersize=9, label="BiGRU"),
                plt.Line2D([], [], marker="s", ls="", color=ORANGE, markersize=9,
-                          label="Baseline : régression logistique (sans modèle temporel)")]
+                          label="Baseline: logistic regression (no temporal model)")]
     fig.legend(handles=handles, loc="upper left", ncol=2, frameon=False, fontsize=9, bbox_to_anchor=(0.01, 1.0))
-    fig.text(0.01, 0.005, f"79 vidéos de dev, 175 solos, prédictions hors-fold. Bruit entre deux runs : 2 à 3 points.",
+    fig.text(0.01, 0.005, f"79 dev videos, 175 solos, out-of-fold predictions. Noise between two runs: 2 to 3 points.",
              fontsize=8, color=INK2)
     fig.tight_layout(rect=(0, 0.03, 1, 0.94))
     out = Path(args.out)

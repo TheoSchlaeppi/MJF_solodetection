@@ -20,7 +20,7 @@ from solodetection.features.store import load_features, save_features
 def extractor():
     torch.manual_seed(0)
     model = _build_cnn14()
-    # Front-end non trivial pour que le log-mel ait du sens avec des poids aléatoires.
+    # Non-trivial front-end so the log-mel makes sense with random weights.
     with torch.no_grad():
         model.logmel_extractor.melW.uniform_(0, 1)
     return PannsExtractor.from_model(model, PannsConfig(context_s=1.0, batch_size=4))
@@ -41,13 +41,13 @@ def test_checkpoint_key_names():
 
 
 def test_context_clips_are_centered():
-    sr, window_s = 10, 0.5  # 5 échantillons par fenêtre
-    wav = np.arange(1, 13, dtype=np.float32)  # 1,2 s -> 3 fenêtres
-    clips = context_clips(wav, sr, window_s, context_s=1.0)  # 10 échantillons de contexte
+    sr, window_s = 10, 0.5  # 5 samples per window
+    wav = np.arange(1, 13, dtype=np.float32)  # 1.2 s -> 3 windows
+    clips = context_clips(wav, sr, window_s, context_s=1.0)  # 10 context samples
     assert clips.shape == (3, 10)
-    # fenêtre 0 : centre à l'échantillon 2.5 -> arrondi 2 -> [-3, 7) : 3 zéros puis 1..7
+    # window 0: center at sample 2.5 -> rounded 2 -> [-3, 7): 3 zeros then 1..7
     np.testing.assert_array_equal(clips[0], [0, 0, 0, 1, 2, 3, 4, 5, 6, 7])
-    # dernière fenêtre : centre 12.5 -> 12 -> [7, 17) : 8..12 puis zéros
+    # last window: center 12.5 -> 12 -> [7, 17): 8..12 then zeros
     np.testing.assert_array_equal(clips[2], [8, 9, 10, 11, 12, 0, 0, 0, 0, 0])
 
 
@@ -85,8 +85,8 @@ def test_store_roundtrip(tmp_path):
 def test_context_clips_partial_last_window():
     """Signal that ends in the middle of a window: the centre of the last window is after the end."""
     sr = 10
-    wav = np.ones(32, dtype=np.float32)  # 3,2 s -> 7 fenêtres, dernier centre à 3,25 s
+    wav = np.ones(32, dtype=np.float32)  # 3.2 s -> 7 windows, last center at 3.25 s
     clips = context_clips(wav, sr, 0.5, context_s=1.0)
     assert clips.shape == (7, 10)
-    # dernier centre 32.5 -> 32 -> [27, 37) : 5 uns puis 5 zéros
+    # last center 32.5 -> 32 -> [27, 37): 5 ones then 5 zeros
     np.testing.assert_array_equal(clips[-1], [1] * 5 + [0] * 5)

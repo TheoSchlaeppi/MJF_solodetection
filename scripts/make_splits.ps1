@@ -1,13 +1,13 @@
 ﻿<#
-Découpe le dataset en TEST (~20 %) + 5 folds de validation croisée (~16 % chacun).
+Splits the dataset into TEST (~20 %) + 5 cross-validation folds (~16 % each).
 
-- Unité de découpage : le concert (recording_key). Toutes les vidéos et tous les solos
-  d'un même concert tombent dans le même groupe -> pas de fuite entre train et test.
-- Stratification par période (décennies regroupées car 1980s et 2020s n'ont que 7 vidéos).
-- Équilibrage secondaire du nombre de solos et de la durée totale de solo entre groupes.
-- Déterministe : même graine -> même découpage.
+- Split unit: the concert (recording_key). All videos and all solos
+  of the same concert land in the same group -> no leak between train and test.
+- Stratified by period (decades grouped because the 1980s and 2020s have only 7 videos).
+- Secondary balancing of the number of solos and total solo duration between groups.
+- Deterministic: same seed -> same split.
 
-Usage (depuis la racine du repo) :
+Usage (from the repo root):
     powershell -ExecutionPolicy Bypass -File scripts/make_splits.ps1
 #>
 param(
@@ -23,7 +23,7 @@ $inPath  = Join-Path $root $InputCsv
 $outPath = Join-Path $root $OutputCsv
 
 function Get-Seconds([string]$tc) {
-    # Format HH:MM:SS:FF (on ignore les frames)
+    # Format HH:MM:SS:FF (frames are ignored)
     $p = ($tc -replace '-', ':').Split(':') | ForEach-Object { [int]$_ }
     return $p[0] * 3600 + $p[1] * 60 + $p[2]
 }
@@ -38,10 +38,10 @@ function Get-Period([int]$year) {
 $rows = Import-Csv $inPath -Encoding UTF8
 $rng = New-Object System.Random $Seed
 
-# --- Un groupe par concert -------------------------------------------------
+# --- One group per concert -------------------------------------------------
 $groups = foreach ($g in ($rows | Group-Object recording_key | Sort-Object Name)) {
     $years = @($g.Group.recording_year | Select-Object -Unique)
-    if ($years.Count -ne 1) { throw "recording_key $($g.Name) a plusieurs années : $($years -join ', ')" }
+    if ($years.Count -ne 1) { throw "recording_key $($g.Name) has several years: $($years -join ', ')" }
     $soloSec = 0
     foreach ($r in $g.Group) { $soloSec += (Get-Seconds $r.recording_tc_out) - (Get-Seconds $r.recording_tc_in) }
     [pscustomobject]@{
@@ -54,7 +54,7 @@ $groups = foreach ($g in ($rows | Group-Object recording_key | Sort-Object Name)
     }
 }
 
-# --- Groupes cibles et leurs poids -----------------------------------------
+# --- Target groups and their weights ----------------------------------------
 $buckets = @('test') + (0..($NFolds - 1) | ForEach-Object { "fold$_" })
 $weight = @{ test = $TestFraction }
 foreach ($i in 0..($NFolds - 1)) { $weight["fold$i"] = (1 - $TestFraction) / $NFolds }
@@ -68,9 +68,9 @@ $cntPeriod = @{}; $cntSolos = @{}; $cntSec = @{}
 foreach ($b in $buckets) { $cntPeriod[$b] = @{}; $cntSolos[$b] = 0; $cntSec[$b] = 0 }
 
 # --- Attribution gloutonne --------------------------------------------------
-# Dans chaque période, les plus gros concerts d'abord, puis ordre aléatoire (graine).
-# Chaque concert va dans le groupe le plus "en retard" sur sa cible
-# (période d'abord, puis nombre de solos et durée de solo).
+# Within each period, the largest concerts first, then random order (seed).
+# Each concert goes to the group most "behind" its target
+# (period first, then number of solos and solo duration).
 $assign = @{}
 foreach ($period in ($periodVideos.Keys | Sort-Object)) {
     $pg = $groups | Where-Object Period -eq $period | Sort-Object @{e = 'NVideos'; Descending = $true }, Rand
@@ -90,15 +90,15 @@ foreach ($period in ($periodVideos.Keys | Sort-Object)) {
     }
 }
 
-# --- Écriture du CSV : colonnes d'origine + period, split, fold -------------
+# --- Write the CSV: original columns + period, split, fold ------------------
 $out = $rows | Select-Object *,
     @{ n = 'period'; e = { Get-Period ([int]$_.recording_year) } },
     @{ n = 'split';  e = { if ($assign[$_.recording_key] -eq 'test') { 'test' } else { 'dev' } } },
     @{ n = 'fold';   e = { $b = $assign[$_.recording_key]; if ($b -eq 'test') { '' } else { $b.Substring(4) } } }
 $out | Export-Csv $outPath -NoTypeInformation -Encoding UTF8
 
-# --- Résumé ----------------------------------------------------------------
-"Écrit : $OutputCsv  (graine $Seed)"
+# --- Summary ---------------------------------------------------------------
+"Written: $OutputCsv  (seed $Seed)"
 ""
 $periods = $periodVideos.Keys | Sort-Object
 $summary = foreach ($b in $buckets) {

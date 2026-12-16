@@ -15,7 +15,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_DATA_ROOT = Path(r"C:\MJF_DATA_ROOT")
-REPO_FEATURES_DIR = REPO_ROOT / "data" / "features"  # copie locale du cache (data/ ignoré par git)
+REPO_FEATURES_DIR = REPO_ROOT / "data" / "features"  # local copy of the cache (data/ ignored by git)
 
 
 def _read_dotenv(key: str) -> str | None:
@@ -33,7 +33,7 @@ def _read_dotenv(key: str) -> str | None:
     return None
 
 
-# Modèles Hugging Face téléchargés dans le projet (.cache/ est ignoré par git), pas dans ~/.cache.
+# Hugging Face models downloaded inside the project (.cache/ is ignored by git), not in ~/.cache.
 os.environ.setdefault("HF_HOME", str(REPO_ROOT / ".cache" / "huggingface"))
 
 
@@ -46,14 +46,14 @@ def data_root() -> Path:
         root = DEFAULT_DATA_ROOT.resolve()
     else:
         raise RuntimeError(
-            "Dossier de données introuvable. Soit placer les données dans "
-            f"{DEFAULT_DATA_ROOT}, soit définir MJF_DATA_ROOT (variable d'environnement "
-            "ou fichier .env à la racine du repo, voir .env.example)."
+            "Data folder not found. Either put the data in "
+            f"{DEFAULT_DATA_ROOT}, or set MJF_DATA_ROOT (environment variable "
+            "or .env file at the repo root, see .env.example)."
         )
     if not root.is_dir():
-        raise RuntimeError(f"MJF_DATA_ROOT pointe vers un dossier qui n'existe pas : {root}")
+        raise RuntimeError(f"MJF_DATA_ROOT points to a folder that does not exist: {root}")
     if root.is_relative_to(REPO_ROOT):
-        raise RuntimeError(f"Le dataset ne doit pas être dans le repo : {root}")
+        raise RuntimeError(f"The dataset must not be inside the repo: {root}")
     return root
 
 

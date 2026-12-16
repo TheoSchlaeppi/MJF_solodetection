@@ -43,8 +43,8 @@ from solodetection.evaluation.metrics import INTRO_START_S, aggregate_segments, 
 from solodetection.inference.semi_hmm import SemiHMMParams  # noqa: E402
 
 DUR_BINS = ((0, 15), (15, 22), (22, 30), (30, 60), (60, 120), (120, np.inf))
-CAUSES = ("trouvé", "mauvais instr.", "fusionné", "mal découpé",
-          "pas détecté : entendu", "pas détecté : à moitié", "pas détecté : pas entendu")
+CAUSES = ("found", "wrong instr.", "merged", "badly split",
+          "missed: heard", "missed: half", "missed: not heard")
 
 
 def overlap(a0, a1, b0, b1) -> float:
@@ -79,22 +79,22 @@ def diagnose(items, preds) -> tuple[list[dict], list[dict]]:
             w = ps[window_slice(a, b, len(ps))]
             heard = float((w >= 0.5).mean()) if len(w) else 0.0
             if j in g2p:
-                cause = "trouvé" if pred[g2p[j]].family == fam else "mauvais instr."
+                cause = "found" if pred[g2p[j]].family == fam else "wrong instr."
             elif any(j in c and len(c) > 1 for c in covers):
-                cause = "fusionné"
+                cause = "merged"
             elif any(overlap(p.start_s, p.end_s, a, b) > 0 for p in pred):
-                cause = "mal découpé"
+                cause = "badly split"
             else:
-                cause = ("pas détecté : entendu" if heard >= 0.5 else
-                         "pas détecté : à moitié" if heard >= 0.2 else "pas détecté : pas entendu")
+                cause = ("missed: heard" if heard >= 0.5 else
+                         "missed: half" if heard >= 0.2 else "missed: not heard")
             solos.append({"video": it["name"], "start_s": a, "end_s": b, "dur": b - a, "family": FAMILIES[fam],
                           "cause": cause, "heard": heard, "p_mean": float(w.mean()) if len(w) else 0.0})
         for i, p in enumerate(pred):
             if i in p2g:
                 continue
             touches = any(overlap(p.start_s, p.end_s, g[0], g[1]) > 0 for g in gt)
-            kind = ("touche un solo annoté" if touches else
-                    "début (intro/solo)" if p.start_s <= INTRO_START_S else "isolé")
+            kind = ("overlaps annotated solo" if touches else
+                    "start (intro/solo)" if p.start_s <= INTRO_START_S else "isolated")
             w = ps[window_slice(p.start_s, p.end_s, len(ps))]
             fps.append({"video": it["name"], "start_s": p.start_s, "end_s": p.end_s, "dur": p.end_s - p.start_s,
                         "kind": kind, "family": FAMILIES[p.family], "p_mean": float(w.mean()) if len(w) else 0.0})
@@ -111,7 +111,7 @@ def print_table(title: str, rows: list[tuple[str, list]], cols: tuple[str, ...])
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--run", required=True, help="dossier du run (outputs/runs/<nom>)")
+    p.add_argument("--run", required=True, help="run folder (outputs/runs/<name>)")
     args = p.parse_args()
     run = Path(args.run)
     rep_file = run / "semihmm_report.json"
@@ -125,11 +125,11 @@ def main() -> int:
     seg = aggregate_segments([match_segments(pr, it["gt"]) for it, pr in zip(items, preds)])
 
     n = len(solos)
-    print(f"{run.name} : {len(items)} vidéos, {n} solos annotés, {sum(len(x) for x in preds)} prédits "
-          f"(semi-HMM fold par fold, F1 inst {seg['f1_inst']:.3f})")
+    print(f"{run.name}: {len(items)} videos, {n} annotated solos, {sum(len(x) for x in preds)} predicted "
+          f"(semi-HMM fold by fold, F1 inst {seg['f1_inst']:.3f})")
 
     c = Counter(s["cause"] for s in solos)
-    print("\n1. Solos annotés : une cause chacun")
+    print("\n1. Annotated solos: one cause each")
     for k in CAUSES:
         print(f"  {k:28s} {c[k]:4d}  ({100 * c[k] / n:4.1f} %)")
 
@@ -140,34 +140,34 @@ def main() -> int:
         b = bucket(lo, hi)
         cb = Counter(s["cause"] for s in b)
         rows.append((f"{lo:.0f}-{'∞' if hi == np.inf else f'{hi:.0f}'} s ({len(b)})", [cb[k] for k in CAUSES]))
-    print_table("   par durée du solo (nombre de solos)", rows, CAUSES)
+    print_table("   by solo duration (number of solos)", rows, CAUSES)
     rows = []
     for f in FAMILIES:
         b = [s for s in solos if s["family"] == f]
         cb = Counter(s["cause"] for s in b)
         rows.append((f"{f} ({len(b)})", [cb[k] for k in CAUSES]))
-    print_table("   par famille", rows, CAUSES)
+    print_table("   by family", rows, CAUSES)
 
-    print("\n   « pas détecté » : ce que voit le réseau (p(solo) moyen sur le solo, part des fenêtres >= 0,5)")
-    for s in sorted((s for s in solos if s["cause"].startswith("pas détecté")), key=lambda s: -s["heard"]):
-        print(f"    {s['cause'][14:]:11s} {s['dur']:4.0f} s {s['family']:9s} p moyen {s['p_mean']:.2f} "
-              f"fenêtres {100 * s['heard']:3.0f} %  {s['start_s']:5.0f} s  {Path(s['video']).stem[:50]}")
+    print("\n   'missed': what the network sees (mean p(solo) over the solo, share of windows >= 0.5)")
+    for s in sorted((s for s in solos if s["cause"].startswith("missed")), key=lambda s: -s["heard"]):
+        print(f"    {s['cause'][8:]:11s} {s['dur']:4.0f} s {s['family']:9s} mean p {s['p_mean']:.2f} "
+              f"windows {100 * s['heard']:3.0f} %  {s['start_s']:5.0f} s  {Path(s['video']).stem[:50]}")
 
-    print(f"\n2. Fausses alarmes : {len(fps)}")
+    print(f"\n2. False alarms: {len(fps)}")
     ck = Counter(f["kind"] for f in fps)
-    for k in ("début (intro/solo)", "touche un solo annoté", "isolé"):
+    for k in ("start (intro/solo)", "overlaps annotated solo", "isolated"):
         b = [f for f in fps if f["kind"] == k]
         if b:
-            print(f"  {k:24s} {len(b):3d} | durée médiane {np.median([f['dur'] for f in b]):4.0f} s | "
-                  f"p(solo) moyen {np.mean([f['p_mean'] for f in b]):.2f}")
-    print("   isolées :")
-    for f in sorted((f for f in fps if f["kind"] == "isolé"), key=lambda f: -f["p_mean"]):
+            print(f"  {k:24s} {len(b):3d} | median duration {np.median([f['dur'] for f in b]):4.0f} s | "
+                  f"mean p(solo) {np.mean([f['p_mean'] for f in b]):.2f}")
+    print("   isolated:")
+    for f in sorted((f for f in fps if f["kind"] == "isolated"), key=lambda f: -f["p_mean"]):
         print(f"    {f['dur']:4.0f} s {f['family']:9s} p {f['p_mean']:.2f}  {f['start_s']:5.0f} s  {Path(f['video']).stem[:50]}")
 
-    print("\n3. Sensibilité du décodage : solo_cost changé, autres réglages de chaque fold gardés "
-          "(diagnostic, pas un score honnête)")
-    print(f"  {'solo_cost':>9s}  {'F1 inst':>7s}  {'prédits':>7s}  {'trouvés':>7s}  {'FA':>4s}  "
-          f"{'courts <30 s trouvés':>20s}  {'longs >=30 s trouvés':>20s}")
+    print("\n3. Decoding sensitivity: solo_cost changed, other settings of each fold kept "
+          "(diagnostic, not an honest score)")
+    print(f"  {'solo_cost':>9s}  {'F1 inst':>7s}  {'pred.':>7s}  {'found':>7s}  {'FA':>4s}  "
+          f"{'short <30 s found':>20s}  {'long >=30 s found':>20s}")
     sens = []
     short = sum(1 for s in solos if s["dur"] < 30)
     for cost in (0.0, 2.0, 4.0, 7.0, 10.0, 15.0, None):
@@ -175,8 +175,8 @@ def main() -> int:
               for it in items]
         sl, _ = diagnose(items, pp)
         a = aggregate_segments([match_segments(pr, it["gt"]) for it, pr in zip(items, pp)])
-        ok_s = sum(1 for s in sl if s["cause"] == "trouvé" and s["dur"] < 30)
-        ok_l = sum(1 for s in sl if s["cause"] == "trouvé" and s["dur"] >= 30)
+        ok_s = sum(1 for s in sl if s["cause"] == "found" and s["dur"] < 30)
+        ok_l = sum(1 for s in sl if s["cause"] == "found" and s["dur"] >= 30)
         label = "choisi" if cost is None else f"{cost:.0f}"
         print(f"  {label:>9s}  {a['f1_inst']:7.3f}  {a['n_pred']:7d}  {a['tp']:7d}  {a['n_pred'] - a['tp']:4d}  "
               f"{ok_s:>13d} / {short:<4d}  {ok_l:>13d} / {n - short:<4d}")
@@ -187,7 +187,7 @@ def main() -> int:
            "solo_cost_sensitivity": sens}
     (run / "diagnostic.json").write_text(json.dumps(out, ensure_ascii=False, indent=1, default=float),
                                         encoding="utf-8")
-    print(f"\nÉcrit : {run / 'diagnostic.json'}")
+    print(f"\nWritten: {run / 'diagnostic.json'}")
     return 0
 
 

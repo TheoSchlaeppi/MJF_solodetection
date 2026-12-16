@@ -42,13 +42,13 @@ LABELS_NAME = "class_labels_indices.csv"
 @dataclass
 class PannsConfig:
     window_s: float = DEFAULT_WINDOW_S
-    context_s: float = 2.0  # durée de l'extrait vu par Cnn14 pour chaque fenêtre
+    context_s: float = 2.0  # duration of the clip seen by Cnn14 for each window
     batch_size: int = 32
     device: str | None = None
     save_dtype: str = "float16"
 
 
-# --------------------------------------------------------------------------- modèle
+# --------------------------------------------------------------------------- model
 
 def _build_cnn14():
     """Builds Cnn14 (same parameter names as the official checkpoint)."""
@@ -84,7 +84,7 @@ def _build_cnn14():
             super().__init__()
             self.melW = nn.Parameter(torch.zeros(n_freq, n_mels))
 
-        def forward(self, x):  # power_to_db avec ref=1, amin=1e-10, top_db=None
+        def forward(self, x):  # power_to_db with ref=1, amin=1e-10, top_db=None
             return 10.0 * torch.log10(torch.clamp(x @ self.melW, min=1e-10))
 
     class ConvBlock(nn.Module):
@@ -112,13 +112,13 @@ def _build_cnn14():
             self.fc1 = nn.Linear(2048, 2048)
             self.fc_audioset = nn.Linear(2048, n_classes)
 
-        def forward(self, wav):  # (B, N) à 32 kHz -> probs (B, 527), emb (B, 2048)
+        def forward(self, wav):  # (B, N) at 32 kHz -> probs (B, 527), emb (B, 2048)
             x = self.logmel_extractor(self.spectrogram_extractor(wav))  # (B, 1, T, M)
             x = self.bn0(x.transpose(1, 3)).transpose(1, 3)
             for i in range(6):
                 x = getattr(self, f"conv_block{i + 1}")(x, (2, 2) if i < 5 else (1, 1))
-            x = x.mean(dim=3)  # moyenne sur les fréquences
-            x = x.max(dim=2).values + x.mean(dim=2)  # max + moyenne sur le temps
+            x = x.mean(dim=3)  # mean over frequencies
+            x = x.max(dim=2).values + x.mean(dim=2)  # max + mean over time
             emb = F.relu_(self.fc1(x))
             return torch.sigmoid(self.fc_audioset(emb)), emb
 
@@ -132,7 +132,7 @@ def _download(url: str, dst: Path) -> Path:
         import torch
 
         dst.parent.mkdir(parents=True, exist_ok=True)
-        print(f"Téléchargement de {dst.name} dans {dst.parent} ...")
+        print(f"Downloading {dst.name} to {dst.parent} ...")
         tmp = dst.with_suffix(dst.suffix + ".part")
         torch.hub.download_url_to_file(url, str(tmp), progress=True)
         tmp.rename(dst)
@@ -146,7 +146,7 @@ def load_labels(path: Path | None = None) -> list[str]:
     return [r["display_name"] for r in rows]
 
 
-# --------------------------------------------------------------------------- fenêtres
+# --------------------------------------------------------------------------- windows
 
 def context_clips(wav: np.ndarray, sr: int, window_s: float, context_s: float) -> np.ndarray:
     """For each window, a clip of `context_s` s centred on it (zeros outside the signal).
@@ -157,11 +157,11 @@ def context_clips(wav: np.ndarray, sr: int, window_s: float, context_s: float) -
     ctx = int(round(context_s * sr))
     half = ctx // 2
     centers = ((np.arange(n_win) + 0.5) * window_s * sr).round().astype(np.int64)
-    # Le centre de la dernière fenêtre (partielle) peut dépasser la fin du signal :
-    # on complète à droite jusqu'à couvrir l'extrait le plus tardif.
+    # The center of the last (partial) window can go past the end of the signal:
+    # pad on the right until the latest clip is covered.
     right = max(ctx - half, int(centers.max()) + ctx - half - len(wav))
     padded = np.pad(wav, (half, right))
-    starts = centers  # décalage de `half` absorbé par le padding de gauche
+    starts = centers  # `half` offset absorbed by the left padding
     idx = starts[:, None] + np.arange(ctx)[None, :]
     return padded[idx]
 
@@ -180,7 +180,7 @@ class PannsExtractor:
         ckpt_path = checkpoint or _download(CHECKPOINT_URL, CACHE_DIR / CHECKPOINT_NAME)
         state = torch.load(ckpt_path, map_location="cpu", weights_only=True)
         state = state.get("model", state)
-        # strict=True : toute différence avec l'architecture officielle lève une erreur.
+        # strict=True: any difference from the official architecture raises an error.
         self.model.load_state_dict(state, strict=True)
         self.model.to(self.device).eval()
         self.labels = labels if labels is not None else load_labels()

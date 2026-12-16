@@ -26,7 +26,7 @@ def fake_video(T: int, seed: int) -> np.ndarray:
     X[:, col("cut_in_window")] = (rng.random(T) < 0.1).astype(float)
     X[:, col("n_persons")] = rng.integers(0, 10, T)
     X[:, col("main_wrist_speed")] = rng.exponential(1.0, T)
-    X[5, col("main_wrist_speed")] = 800.0                     # valeur aberrante
+    X[5, col("main_wrist_speed")] = 800.0                     # outlier
     X[:, col("motion_valid")] = (rng.random(T) > 0.3).astype(float)
     return X
 
@@ -46,7 +46,7 @@ def test_train_is_standardized_binary_untouched():
     Z = np.concatenate([p.transform(X) for X in train])
     j_cut = p.names_out.index("cut_in_window")
     others = [j for j in range(Z.shape[1]) if j != j_cut]
-    assert np.abs(Z[:, others].mean(0)).max() < 0.15        # ~0 (les NaN deviennent 0 = la moyenne)
+    assert np.abs(Z[:, others].mean(0)).max() < 0.15        # ~0 (NaNs become 0 = the mean)
     assert set(np.unique(Z[:, j_cut])) <= {0.0, 1.0}
 
 
@@ -54,7 +54,7 @@ def test_outlier_is_clipped_and_logged():
     p = P.VideoFeatureProcessor(FEATURE_NAMES).fit([fake_video(300, 0)])
     Z = p.transform(fake_video(300, 0))
     j = p.names_out.index("main_wrist_speed")
-    assert Z[5, j] < 5                                        # 800 ne fait plus exploser l'échelle
+    assert Z[5, j] < 5                                        # 800 no longer blows up the scale
     assert p.clip_["main_wrist_speed"] < 10
 
 
@@ -62,10 +62,10 @@ def test_missing_speed_becomes_train_mean():
     X = fake_video(100, 0)
     p = P.VideoFeatureProcessor(FEATURE_NAMES).fit([X])
     X2 = X.copy()
-    X2[:, FEATURE_NAMES.index("motion_valid")] = 0            # aucune vitesse valide
+    X2[:, FEATURE_NAMES.index("motion_valid")] = 0            # no valid speed
     Z = p.transform(X2)
     for s in P.SPEED:
-        assert np.all(Z[:, p.names_out.index(s)] == 0)       # 0 = moyenne du train, pas « immobile »
+        assert np.all(Z[:, p.names_out.index(s)] == 0)       # 0 = train mean, not "still"
 
 
 def test_stats_come_from_train_only():

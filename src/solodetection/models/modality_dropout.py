@@ -17,7 +17,7 @@ def modality_dropout(feats: list[torch.Tensor], p: float, training: bool) -> lis
     B, M = feats[0].shape[0], len(feats)
     keep = torch.rand(B, M, device=feats[0].device) >= p
     none_kept = ~keep.any(dim=1)
-    if none_kept.any():  # garder une modalité tirée au hasard
+    if none_kept.any():  # keep one modality drawn at random
         pick = torch.randint(0, M, (int(none_kept.sum()),), device=keep.device)
         keep[none_kept.nonzero(as_tuple=True)[0], pick] = True
     return [f * keep[:, j, None, None].to(f.dtype) for j, f in enumerate(feats)]

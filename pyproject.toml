@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "solodetection"
 version = "0.1.0"
-description = "Détection de solos musicaux dans les concerts du Montreux Jazz Festival (CS-433)"
+description = "Musical solo detection in Montreux Jazz Festival concerts (CS-433)"
 requires-python = ">=3.10"
 
 [tool.setuptools.packages.find]
@@ -14,5 +14,5 @@ where = ["src"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-# Fichiers temporaires des tests dans le repo (ignorés par git), pas dans /tmp.
+# Test temporary files inside the repo (ignored by git), not in /tmp.
 addopts = "--basetemp=.pytest_tmp -p no:cacheprovider"

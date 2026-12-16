@@ -32,7 +32,7 @@ from solodetection.utils.paths import feature_file
 MODALITIES = ("mert", "panns", "video", "panns_ctx", "pos")
 AUDIO_DIRS = {"mert": "mert/MERT-v1-95M", "panns": "panns/Cnn14"}
 SONG_NORM_MODALITIES = ("mert", "panns")
-POS_SCALES_S = (30.0, 120.0)   # horizons de la modalité pos : les introductions, puis le début du morceau
+POS_SCALES_S = (30.0, 120.0)   # horizons of the pos modality: the introductions, then the start of the song
 
 
 def position_features(T: int, window_s: float = 0.5, scales_s=POS_SCALES_S) -> np.ndarray:
@@ -60,12 +60,12 @@ def song_normalize(x: np.ndarray, eps: float = 1e-3) -> np.ndarray:
 @dataclass
 class Sequence:
     name: str
-    feats: dict[str, np.ndarray]           # modalité -> (T, ...)
+    feats: dict[str, np.ndarray]           # modality -> (T, ...)
     y: np.ndarray | None = None            # (T,) uint8, 1 = solo
-    mask: np.ndarray | None = None         # (T,) bool, False = ignoré dans la loss
-    inst: np.ndarray | None = None         # (T,) int64, famille du soliste, -1 hors solo
+    mask: np.ndarray | None = None         # (T,) bool, False = ignored in the loss
+    inst: np.ndarray | None = None         # (T,) int64, soloist family, -1 outside solos
     rec: Recording | None = None
-    extra: dict = field(default_factory=dict)  # ex. probs PANNs et features vidéo brutes (baseline)
+    extra: dict = field(default_factory=dict)  # e.g. PANNs probs and raw video features (baseline)
 
     def __len__(self) -> int:
         arrays = list(self.feats.values()) or list(self.extra.values()) or [self.y]
@@ -108,10 +108,10 @@ def make_sequence(name: str, raw: dict[str, np.ndarray], modalities, processor: 
     feats: dict[str, np.ndarray] = {}
     for m in modalities:
         if m == "pos":
-            continue   # calculée après la coupe à la longueur commune (dépend de T)
+            continue   # computed after cutting to the common length (depends on T)
         if m == "video":
             if processor is None:
-                raise ValueError("modalité video : il faut un VideoFeatureProcessor (fit sur le train)")
+                raise ValueError("video modality: a VideoFeatureProcessor is needed (fit on train)")
             feats["video"] = processor.transform(raw["video_raw"])
         elif song_norm and m in SONG_NORM_MODALITIES:
             feats[m] = song_normalize(raw[m])
@@ -174,7 +174,7 @@ def _pad(items: list[tuple[Sequence, int, int]]) -> dict:
         out["feats"][m] = buf
     if first.y is not None:
         out["y"] = np.zeros((B, Lmax), np.float32)
-        out["mask"] = np.zeros((B, Lmax), bool)        # padding = ignoré
+        out["mask"] = np.zeros((B, Lmax), bool)        # padding = ignored
         out["inst"] = np.full((B, Lmax), -1, np.int64)
         for k, (s, a, b) in enumerate(items):
             out["y"][k, : b - a] = s.y[a:b]

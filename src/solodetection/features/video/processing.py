@@ -68,7 +68,7 @@ class VideoFeatureProcessor:
         self.mean_: np.ndarray | None = None
         self.std_: np.ndarray | None = None
 
-    # --- étapes -----------------------------------------------------------------------
+    # --- steps -----------------------------------------------------------------------
     def _base(self, X: np.ndarray) -> np.ndarray:
         """Steps 1 to 3: raw (T, 24) -> (T, 22) with NaN for missing values."""
         X = np.asarray(X, dtype=np.float64).copy()
@@ -115,7 +115,7 @@ class VideoFeatureProcessor:
 
     def transform(self, X: np.ndarray) -> np.ndarray:
         if self.mean_ is None:
-            raise RuntimeError("Appeler fit() sur le train avant transform().")
+            raise RuntimeError("Call fit() on train before transform().")
         Z = (self._features(X) - self.mean_) / self.std_
         return np.nan_to_num(Z, nan=0.0).astype(np.float32)
 

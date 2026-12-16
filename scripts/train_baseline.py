@@ -42,22 +42,22 @@ from train import parse_folds, to_json  # noqa: E402
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", default=str(repo_path("configs/default.yaml")))
-    p.add_argument("--folds", default=None, help="'all', une liste '0,2', ou rien = split.val_fold du config")
-    p.add_argument("--modalities", default=None, help="ex. mert,panns,video (défaut : model.modalities du config)")
+    p.add_argument("--folds", default=None, help="'all', a list '0,2', or nothing = split.val_fold from the config")
+    p.add_argument("--modalities", default=None, help="e.g. mert,panns,video (default: model.modalities from the config)")
     p.add_argument("--context-s", type=float, default=0.0,
-                   help="0 = chaque fenêtre seule ; ex. 16 = + moyenne des features sur ±8 s")
+                   help="0 = each window alone; e.g. 16 = + mean of the features over ±8 s")
     p.add_argument("--song-norm", action="store_true",
-                   help="MERT et PANNs centrés-réduits par vidéo (défaut : data.song_norm du config)")
-    p.add_argument("--C", type=float, default=0.01, help="inverse de la régularisation L2")
-    p.add_argument("--name", default=None, help="nom du run (défaut : logreg[_ctx<s>]_<modalités>)")
-    p.add_argument("--max-videos", type=int, default=None, help="limite le dev (ex. 12 pour tester le script)")
+                   help="MERT and PANNs standardized per video (default: data.song_norm from the config)")
+    p.add_argument("--C", type=float, default=0.01, help="inverse of the L2 regularization")
+    p.add_argument("--name", default=None, help="run name (default: logreg[_ctx<s>]_<modalities>)")
+    p.add_argument("--max-videos", type=int, default=None, help="limits dev (e.g. 12 to test the script)")
     args = p.parse_args()
 
     cfg = load_config(args.config)
     mods = args.modalities.split(",") if args.modalities else list(cfg["model"].get("modalities", MODALITIES))
     unknown = set(mods) - set(MODALITIES)
     if unknown:
-        raise SystemExit(f"Modalités inconnues : {unknown} (possibles : {MODALITIES})")
+        raise SystemExit(f"Unknown modalities: {unknown} (possible: {MODALITIES})")
     window_s = float(cfg["data"]["window_s"])
     video_input = cfg["data"].get("video_features", "video_v2")
     margin = float(cfg.get("train", {}).get("ignore_margin_s", 1.0))
@@ -67,13 +67,13 @@ def main() -> int:
 
     recs = load_recordings(repo_path("annotations/solos_timecodes_split.csv"))
     folds = parse_folds(args.folds, cfg, recs)
-    dev = [r for r in recs if r.split in ("dev", "train")]   # le test n'est jamais chargé ici
+    dev = [r for r in recs if r.split in ("dev", "train")]   # the test set is never loaded here
     if args.max_videos:
         dev = dev[: args.max_videos]
     feat_dir = features_root(cfg["data"]["features_dir"])
 
-    print(f"Run {run_dir.name} | modalités {mods} | contexte {args.context_s:g} s | song_norm {song_norm} | C {args.C} | folds {folds}")
-    print(f"Chargement des features de {len(dev)} vidéos de dev depuis {feat_dir} ...")
+    print(f"Run {run_dir.name} | modalities {mods} | context {args.context_s:g} s | song_norm {song_norm} | C {args.C} | folds {folds}")
+    print(f"Loading features of {len(dev)} dev videos from {feat_dir} ...")
     t0 = time.time()
     raw = {r.video_filename: load_raw(feat_dir, r.video_filename, MODALITIES, video_input, window_s) for r in dev}
     names_in = video_feature_names(feat_dir, dev[0].video_filename, video_input)
@@ -85,21 +85,21 @@ def main() -> int:
         print(f"\n=== Fold {fold} ===")
         splits = split_recordings(dev, fold)
         if not splits["train"] or not splits["val"]:
-            print("  fold vide (--max-videos trop petit ?), ignoré")
+            print("  empty fold (--max-videos too small?), skipped")
             continue
         proc = fit_video_processor(raw, names_in, [r.video_filename for r in splits["train"]], window_s)
         seqs = {s: [make_sequence(r.video_filename, raw[r.video_filename], mods, proc, r, window_s, margin, song_norm)
                     for r in splits[s]] for s in ("train", "val")}
-        print(f"  train {len(seqs['train'])} vidéos, val {len(seqs['val'])} vidéos")
+        print(f"  train {len(seqs['train'])} videos, val {len(seqs['val'])} videos")
         t0 = time.time()
         model = fit_logistic(seqs["train"], len(FAMILIES), args.context_s, window_s, C=args.C)
-        print(f"  entraînement {time.time() - t0:.0f} s")
+        print(f"  training {time.time() - t0:.0f} s")
 
         preds = [(s, *model.predict(s)) for s in seqs["val"]]
         params, _ = tune_params([(ps, pi, gt_segments(s.rec)) for s, ps, pi in preds], window_s,
                                 cfg.get("postprocess", {}).get("grid"))
         report = evaluate(preds, params, FAMILIES, window_s, panns_labels, names_in)
-        print(f"  paramètres de décodage {params.to_dict()}")
+        print(f"  decoding parameters {params.to_dict()}")
         print(summary(report))
 
         out = run_dir / f"fold{fold}"
@@ -114,16 +114,16 @@ def main() -> int:
         oof += preds
 
     if len(folds) > 1 and oof:
-        print(f"\n=== Validation croisée ({len(folds)} folds, {len(oof)} vidéos hors-fold) ===")
+        print(f"\n=== Cross-validation ({len(folds)} folds, {len(oof)} out-of-fold videos) ===")
         params, _ = tune_params([(ps, pi, gt_segments(s.rec)) for s, ps, pi in oof], window_s,
                                 cfg.get("postprocess", {}).get("grid"))
         report = evaluate(oof, params, FAMILIES, window_s, panns_labels, names_in)
         report.update(folds=folds, modalities=mods, context_s=args.context_s, C=args.C, song_norm=song_norm)
         (run_dir / "decode_params.json").write_text(to_json(params.to_dict()), encoding="utf-8")
         (run_dir / "cv_report.json").write_text(to_json(report), encoding="utf-8")
-        print(f"  paramètres de décodage communs {params.to_dict()}")
+        print(f"  shared decoding parameters {params.to_dict()}")
         print(summary(report))
-    print(f"\nRésultats dans {run_dir}")
+    print(f"\nResults in {run_dir}")
     return 0
 
 

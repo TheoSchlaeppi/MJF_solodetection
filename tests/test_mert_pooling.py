@@ -42,7 +42,7 @@ def test_window_mean_value():
     s, c = np.zeros((3, 1, 1)), np.zeros(3, dtype=int)
     pool_frames_to_windows(frames, times, 0.0, 1.5, s, c, 0.5)
     out = finalize_windows(s, c)[:, 0, 0]
-    # fenêtre 0 : moyenne(1, 3) ; fenêtre 1 : 5 ; fenêtre 2 : 7
+    # window 0: mean(1, 3); window 1: 5; window 2: 7
     np.testing.assert_allclose(out, [2.0, 5.0, 7.0])
 
 

@@ -28,9 +28,9 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(REPO_ROOT / "src"))
 
-# Ne jamais laisser Ultralytics installer des paquets tout seul.
+# Never let Ultralytics install packages by itself.
 os.environ.setdefault("YOLO_AUTOINSTALL", "False")
-# Réglages Ultralytics dans le repo (outputs/, non versionné) plutôt que dans AppData.
+# Ultralytics settings inside the repo (outputs/, not versioned) rather than in AppData.
 os.environ.setdefault("YOLO_CONFIG_DIR", str(REPO_ROOT / "outputs" / "ultralytics"))
 
 import yaml  # noqa: E402
@@ -52,38 +52,38 @@ def list_videos(csv_path: Path) -> dict[str, str]:
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", default=str(repo_path("configs/default.yaml")))
-    p.add_argument("--video", help="ne traiter que cette vidéo (nom de fichier)")
-    p.add_argument("--limit", type=int, help="ne traiter que les N premières vidéos")
-    p.add_argument("--model", default="yolo11n-pose.pt", help="yolo11n-pose.pt (rapide) ou yolo11s-pose.pt")
+    p.add_argument("--video", help="process only this video (file name)")
+    p.add_argument("--limit", type=int, help="process only the first N videos")
+    p.add_argument("--model", default="yolo11n-pose.pt", help="yolo11n-pose.pt (fast) or yolo11s-pose.pt")
     p.add_argument("--tracker", default="bytetrack", choices=sorted(TRACKERS),
-                   help="bytetrack (rapide) ou botsort (suit mieux si la caméra bouge, plus lent)")
+                   help="bytetrack (fast) or botsort (tracks better when the camera moves, slower)")
     p.add_argument("--imgsz", type=int, default=640)
-    p.add_argument("--device", default="cpu", help="cpu, ou 0 pour le premier GPU NVIDIA")
+    p.add_argument("--device", default="cpu", help="cpu, or 0 for the first NVIDIA GPU")
     p.add_argument("--instruments", action="store_true",
-                   help="classer la personne principale avec CLIP (~2 img/s) pour les 7 features d'instruments")
-    p.add_argument("--cut-threshold", type=float, default=None, help="seuil de détection des cuts (défaut 0.5)")
+                   help="classify the main person with CLIP (~2 fps) for the 7 instrument features")
+    p.add_argument("--cut-threshold", type=float, default=None, help="cut detection threshold (default 0.5)")
     p.add_argument("--features-only", action="store_true",
-                   help="ne pas lancer YOLO : recalculer les 24 features depuis les squelettes déjà extraits")
+                   help="do not run YOLO: recompute the 24 features from the skeletons already extracted")
     p.add_argument("--output-name", default="video",
-                   help="sous-dossier des 24 features (ex. video_v2 pour ne pas écraser la version actuelle)")
-    p.add_argument("--overwrite", action="store_true", help="refaire même si les fichiers existent")
+                   help="subfolder for the 24 features (e.g. video_v2 to avoid overwriting the current version)")
+    p.add_argument("--overwrite", action="store_true", help="redo even if the files exist")
     args = p.parse_args()
 
     cfg = yaml.safe_load(Path(args.config).read_text(encoding="utf-8"))
-    # Cache de features : features/ du repo s'il existe, sinon $MJF_DATA_ROOT/features.
+    # Feature cache: the repo's features/ if it exists, otherwise $MJF_DATA_ROOT/features.
     features_dir = features_root(cfg["data"]["features_dir"])
     fps = float(cfg["video"]["fps"])
     window_s = float(cfg["data"]["window_s"])
 
     if args.features_only:
-        # Pas besoin des vidéos : liste des vidéos depuis la copie versionnée du CSV.
+        # No need for the videos: list of videos from the versioned copy of the CSV.
         videos_dir = None
         keys = list_videos(repo_path("annotations/solos_timecodes_split.csv"))
     else:
         root = data_root()
         videos_dir = root / cfg["data"]["videos_dir"]
         keys = list_videos(root / cfg["data"]["annotations_csv"])
-    print(f"Cache de features : {features_dir}")
+    print(f"Feature cache: {features_dir}")
     names = [args.video] if args.video else list(keys)
     if args.limit:
         names = names[: args.limit]
@@ -93,13 +93,13 @@ def main() -> int:
         from solodetection.features.video.instruments import MusicianClassifier
         classifier = MusicianClassifier(device="cpu" if args.device == "cpu" else f"cuda:{args.device}")
 
-    print(f"{len(names)} vidéo(s) | {fps:g} img/s | {args.model} | tracker {args.tracker} | "
-          f"instruments {'depuis les squelettes' if args.features_only else ('CLIP' if classifier else 'non')} | "
+    print(f"{len(names)} video(s) | {fps:g} fps | {args.model} | tracker {args.tracker} | "
+          f"instruments {'from the skeletons' if args.features_only else ('CLIP' if classifier else 'no')} | "
           f"device {args.device}")
     n_pose = n_feat = skipped = 0
     failed: list[tuple[str, str]] = []
     for i, name in enumerate(names, 1):
-        # Même convention que l'audio : features/<extracteur>/<nom de la vidéo>.npz
+        # Same convention as the audio: features/<extractor>/<video name>.npz
         pose_path = feature_file(features_dir, "pose", name)
         feat_path = feature_file(features_dir, args.output_name, name)
         if feat_path.exists() and not args.overwrite and not args.features_only:
@@ -107,16 +107,16 @@ def main() -> int:
             continue
         print(f"[{i}/{len(names)}] {name}")
         try:
-            # 1. Squelettes : on réutilise le fichier s'il existe déjà.
+            # 1. Skeletons: reuse the file if it already exists.
             if pose_path.exists() and (args.features_only or not args.overwrite):
                 tracks = load_tracks(pose_path)
             elif args.features_only:
-                failed.append((name, "pas de squelettes extraits (lancer sans --features-only)"))
+                failed.append((name, "no extracted skeletons (run without --features-only)"))
                 continue
             else:
                 src = videos_dir / name
                 if not src.is_file():
-                    failed.append((name, "fichier introuvable"))
+                    failed.append((name, "file not found"))
                     continue
                 t0 = time.time()
                 tracks = track_video(src, model_name=args.model, target_fps=fps, tracker=args.tracker,
@@ -124,23 +124,23 @@ def main() -> int:
                                      musician_classifier=classifier)
                 save_tracks(pose_path, tracks)
                 n_img, dt = len(tracks["frames_analyzed"]), time.time() - t0
-                print(f"    pose : {n_img} images, {len(tracks['frame'])} détections, "
+                print(f"    pose: {n_img} frames, {len(tracks['frame'])} detections, "
                       f"{int(tracks['cut'].sum())} cuts, {dt:.0f} s ({n_img / max(dt, 1e-9):.1f} img/s)")
                 n_pose += 1
 
-            # 2. Vecteur de features toutes les 0,5 s.
+            # 2. Feature vector every 0.5 s.
             X, cols = compute_video_features(tracks, window_s=window_s)
             meta = {**video_metadata(tracks, cols, window_s), "source": name, "recording_key": keys.get(name, "")}
             save_features(feat_path, {"X": X}, meta)
-            print(f"    features : {X.shape[0]} fenêtres x {X.shape[1]} features")
+            print(f"    features: {X.shape[0]} windows x {X.shape[1]} features")
             n_feat += 1
-        except Exception as e:  # une vidéo cassée ne doit pas arrêter tout le lot
+        except Exception as e:  # a broken video must not stop the whole batch
             failed.append((name, f"{type(e).__name__}: {e}"))
 
-    print(f"\nTerminé : {n_pose} pose extraite(s), {n_feat} vecteur(s) de features, "
-          f"{skipped} déjà fait(s), {len(failed)} en échec.")
+    print(f"\nDone: {n_pose} pose(s) extracted, {n_feat} feature vector(s), "
+          f"{skipped} already done, {len(failed)} failed.")
     for name, why in failed:
-        print(f"  ÉCHEC {name} : {why}")
+        print(f"  FAILED {name}: {why}")
     return 1 if failed else 0
 
 

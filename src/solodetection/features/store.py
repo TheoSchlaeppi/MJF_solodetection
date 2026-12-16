@@ -10,7 +10,7 @@ import numpy as np
 
 def save_features(path: Path, arrays: dict[str, np.ndarray], meta: dict) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.stem + ".part.npz")  # écrit puis renomme : pas de fichier à moitié écrit
+    tmp = path.with_name(path.stem + ".part.npz")  # write then rename: no half-written file
     np.savez(tmp, **arrays, meta=json.dumps(meta, ensure_ascii=False))
     tmp.replace(path)
 

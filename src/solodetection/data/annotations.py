@@ -10,7 +10,7 @@ import csv
 from dataclasses import dataclass, field
 from pathlib import Path
 
-DEFAULT_FPS = 25.0  # images/s des timecodes HH:MM:SS:FF (PAL)
+DEFAULT_FPS = 25.0  # frames/s of the HH:MM:SS:FF timecodes (PAL)
 
 
 def timecode_to_seconds(tc: str, fps: float = DEFAULT_FPS) -> float:
@@ -37,8 +37,8 @@ class Recording:
     video_filename: str
     audio_filename: str
     period: str
-    split: str  # "test", "dev", "train" (données ajoutées, toujours en train) ou "exclu"
-    fold: int | None  # fold de validation croisée (None pour le test)
+    split: str  # "test", "dev", "train" (added data, always in train) or "exclu" (excluded)
+    fold: int | None  # cross-validation fold (None for test)
     solos: list[Solo] = field(default_factory=list)
 
 
@@ -61,7 +61,7 @@ def load_recordings(csv_path: str | Path, fps: float = DEFAULT_FPS) -> list[Reco
                     split=row.get("split", "").strip(),
                     fold=int(fold) if fold else None,
                 )
-            if not row["recording_tc_in"].strip():   # vidéo sans solo : une ligne sans timecodes
+            if not row["recording_tc_in"].strip():   # video with no solo: one row without timecodes
                 continue
             recs[key].solos.append(
                 Solo(

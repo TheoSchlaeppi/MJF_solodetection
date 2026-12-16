@@ -66,16 +66,16 @@ def evaluate(items: list[tuple[Sequence, np.ndarray, np.ndarray]], params: Decod
 def summary(report: dict) -> str:
     f, s, i = report["frame"], report["segments"], report["instrument"]
     lines = [
-        f"  Fenêtres : AUC {f['auc']:.3f} | AP {f['ap']:.3f} | F1 {f['f1']:.3f}",
-        f"  Solos    : F1 {s['f1']:.3f} (précision {s['precision']:.3f}, rappel {s['recall']:.3f}) | "
-        f"F1 avec instrument {s['f1_inst']:.3f} | {s['tp']}/{s['n_gt']} trouvés, {s['n_pred']} prédits",
-        f"             erreur médiane début {s['onset_err_median_s']:.1f} s, fin {s['offset_err_median_s']:.1f} s",
-        f"  Avec la règle intro/solo : F1 {s['f1_intro']:.3f} | F1 avec instrument {s['f1_inst_intro']:.3f} | "
-        f"{s['n_intro']} solo(s) prédit(s) au début non compté(s) comme fausse alarme",
-        f"  Instrument (sur les solos annotés) : appris {i['learned']['acc']:.3f} "
-        f"(équilibré {i['learned']['balanced_acc']:.3f})",
+        f"  Windows: AUC {f['auc']:.3f} | AP {f['ap']:.3f} | F1 {f['f1']:.3f}",
+        f"  Solos  : F1 {s['f1']:.3f} (precision {s['precision']:.3f}, recall {s['recall']:.3f}) | "
+        f"F1 with instrument {s['f1_inst']:.3f} | {s['tp']}/{s['n_gt']} found, {s['n_pred']} predicted",
+        f"           median error start {s['onset_err_median_s']:.1f} s, end {s['offset_err_median_s']:.1f} s",
+        f"  With the intro/solo rule: F1 {s['f1_intro']:.3f} | F1 with instrument {s['f1_inst_intro']:.3f} | "
+        f"{s['n_intro']} solo(s) predicted at the start not counted as false alarm(s)",
+        f"  Instrument (on annotated solos): learned {i['learned']['acc']:.3f} "
+        f"(balanced {i['learned']['balanced_acc']:.3f})",
     ]
     if "zero_shot" in i:
         z = i["zero_shot"]
-        lines[-1] += f" | zero-shot {z['acc']:.3f} (équilibré {z['balanced_acc']:.3f})"
+        lines[-1] += f" | zero-shot {z['acc']:.3f} (balanced {z['balanced_acc']:.3f})"
     return "\n".join(lines)

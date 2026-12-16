@@ -26,16 +26,16 @@ import numpy as np
 from solodetection.inference.postprocess import Segment
 
 EPS = 1e-4
-PARAMS_FILE = "semihmm_params.json"   # dans le dossier du run : réglages + SoloPrior
+PARAMS_FILE = "semihmm_params.json"   # in the run folder: settings + SoloPrior
 
 
 @dataclass
 class SemiHMMParams:
     """Settings chosen on validation."""
-    evidence: float = 0.2      # poids des probabilités du réseau face aux durées et transitions
-    bias: float = 0.0          # ajouté au logit de p(solo) : > 0 = plus de solos
-    inst_weight: float = 1.0   # poids de l'instrument dans les émissions
-    solo_cost: float = 0.0     # pénalité par solo prédit
+    evidence: float = 0.2      # weight of the network probabilities against durations and transitions
+    bias: float = 0.0          # added to the p(solo) logit: > 0 = more solos
+    inst_weight: float = 1.0   # weight of the instrument in the emissions
+    solo_cost: float = 0.0     # penalty per predicted solo
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -44,12 +44,12 @@ class SemiHMMParams:
 @dataclass
 class SoloPrior:
     """Statistics of the annotations (train only)."""
-    log_mean: float            # durée des solos : moyenne et écart-type de log(secondes)
+    log_mean: float            # solo durations: mean and std of log(seconds)
     log_std: float
-    rate_per_s: float          # débuts de solo par seconde passée hors solo
-    chain: float               # P(un solo est suivi directement d'un autre)
-    family: np.ndarray         # (K,) P(famille) d'un solo qui suit une pause
-    follow: np.ndarray         # (K, K) P(famille suivante | famille), solos enchaînés
+    rate_per_s: float          # solo starts per second spent outside solos
+    chain: float               # P(a solo is directly followed by another)
+    family: np.ndarray         # (K,) P(family) of a solo that follows a pause
+    follow: np.ndarray         # (K, K) P(next family | family), chained solos
 
 
 def fit_prior(videos: list[tuple[list[tuple[float, float, int]], float]], n_families: int,
@@ -74,7 +74,7 @@ def fit_prior(videos: list[tuple[list[tuple[float, float, int]], float]], n_fami
         n_solos += len(solos)
         idle += max(0.0, total_s - covered)
     if not durations:
-        raise ValueError("fit_prior : aucun solo annoté")
+        raise ValueError("fit_prior: no annotated solo")
     logs = np.log(durations)
     family = (fam + smoothing) / (fam + smoothing).sum()
     follow = pairs + n_families * smoothing * family
@@ -115,7 +115,7 @@ def viterbi(e0: np.ndarray, e1: np.ndarray, prior: SoloPrior, step_s: float = 1.
     T, K = e1.shape
     D = min(T, max(1, int(round(max_solo_s / step_s))))
     x = np.log(np.arange(1, D + 1) * step_s)
-    # Densité log-normale × pas = probabilité de chaque durée discrète.
+    # Log-normal density × step = probability of each discrete duration.
     dur = (-0.5 * ((x - prior.log_mean) / prior.log_std) ** 2 - x
            + np.log(step_s / (prior.log_std * np.sqrt(2 * np.pi))) - solo_cost)[:, None]
     h = min(prior.rate_per_s * step_s, 0.5)
@@ -123,17 +123,17 @@ def viterbi(e0: np.ndarray, e1: np.ndarray, prior: SoloPrior, step_s: float = 1.
     leave, follow = np.log1p(-prior.chain), np.log(prior.chain) + np.log(prior.follow)
 
     C = np.concatenate([np.zeros((1, K)), np.cumsum(e1, axis=0)])
-    none = np.full(T + 1, -np.inf)            # meilleur score de [0, t) finissant hors solo
-    solo = np.full((T + 1, K), -np.inf)       # ... par un solo k qui finit exactement en t
-    none_from = np.full(T + 1, -1)            # -1 = déjà hors solo, sinon famille du solo quitté
+    none = np.full(T + 1, -np.inf)            # best score of [0, t) ending outside a solo
+    solo = np.full((T + 1, K), -np.inf)       # ... with a solo k ending exactly at t
+    none_from = np.full(T + 1, -1)            # -1 = already outside a solo, else family of the solo left
     solo_len = np.zeros((T + 1, K), np.int64)
-    start_from = np.full((T + 1, K), -1)      # d'où vient un solo k qui commence en t (même code)
-    open_ = np.full((T + 1, K), -np.inf)      # score d'un solo k qui commence en t, moins C[t]
+    start_from = np.full((T + 1, K), -1)      # where a solo k starting at t comes from (same code)
+    open_ = np.full((T + 1, K), -np.inf)      # score of a solo k starting at t, minus C[t]
     none[0] = 0.0
     for t in range(T + 1):
         if t:
             d = min(t, D)
-            cand = open_[t - d: t][::-1] + dur[:d]      # ligne i = durée i + 1
+            cand = open_[t - d: t][::-1] + dur[:d]      # row i = duration i + 1
             best = cand.argmax(axis=0)
             solo[t] = cand[best, np.arange(K)] + C[t]
             solo_len[t] = best + 1

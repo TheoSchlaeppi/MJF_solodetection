@@ -61,12 +61,12 @@ class TCN(nn.Module):
                  dropout: float = 0.3):
         super().__init__()
         if kernel % 2 == 0:
-            raise ValueError("tcn_kernel doit être impair (convolution centrée)")
+            raise ValueError("tcn_kernel must be odd (centered convolution)")
         self.inp = nn.Linear(in_dim, channels)
         self.blocks = nn.ModuleList(_TCNBlock(channels, kernel, int(d), dropout) for d in dilations)
         self.norm = nn.LayerNorm(channels)
         self.out_dim = channels
-        self.receptive_field = 1 + (kernel - 1) * sum(int(d) for d in dilations)   # en fenêtres
+        self.receptive_field = 1 + (kernel - 1) * sum(int(d) for d in dilations)   # in windows
 
     def forward(self, x: torch.Tensor, lengths: torch.Tensor) -> torch.Tensor:
         T = x.shape[1]

@@ -8,16 +8,16 @@ from __future__ import annotations
 
 import numpy as np
 
-# Seuil pour COMPTER une personne / la choisir comme principale. Plus haut que le seuil de
-# suivi (0.1) : les détections 0.1-0.25 servent seulement à prolonger les pistes.
+# Threshold to COUNT a person / pick them as the main one. Higher than the tracking
+# threshold (0.1): detections at 0.1-0.25 only serve to extend tracks.
 COUNT_CONF = 0.25
-# Confiance minimale d'un point-clé pour l'utiliser.
+# Minimum confidence of a keypoint to use it.
 KPT_CONF = 0.3
 L_SHOULDER, R_SHOULDER = 5, 6
 
-# Cut : distance de Bhattacharyya entre histogrammes HSV de deux images analysées successives.
-# 0 = images identiques, 1 = complètement différentes. La valeur brute est sauvegardée,
-# on peut donc changer le seuil plus tard sans relancer YOLO (sauf le reset du tracker).
+# Cut: Bhattacharyya distance between HSV histograms of two successive analyzed frames.
+# 0 = identical frames, 1 = completely different. The raw value is saved,
+# so the threshold can be changed later without rerunning YOLO (except the tracker reset).
 CUT_THRESHOLD = 0.5
 
 

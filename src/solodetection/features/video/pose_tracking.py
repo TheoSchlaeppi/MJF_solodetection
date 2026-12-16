@@ -41,15 +41,15 @@ N_KPT = len(KEYPOINT_NAMES)
 
 DETECTION_KEYS = ("frame", "time_s", "track_id", "box_xyxyn", "box_conf", "kpt_xyn", "kpt_conf")
 
-# Seuil de détection passé à YOLO quand on suit les personnes. Il doit rester BAS (0.1) :
-# ByteTrack/BoT-SORT utilisent les détections faibles (0.1-0.25) pour prolonger les pistes
-# existantes. Un seuil à 0.25 les supprime et fait changer les IDs dès qu'une détection faiblit.
+# Detection threshold passed to YOLO when tracking people. It must stay LOW (0.1):
+# ByteTrack/BoT-SORT use weak detections (0.1-0.25) to extend existing tracks.
+# A 0.25 threshold removes them and makes IDs switch as soon as a detection weakens.
 TRACK_CONF = 0.1
 
 TRACKERS_DIR = Path(__file__).resolve().parents[4] / "configs" / "trackers"
 TRACKERS = {
     "bytetrack": TRACKERS_DIR / "bytetrack_mjf.yaml",
-    "botsort": TRACKERS_DIR / "botsort_mjf.yaml",  # + compensation caméra et ré-identification
+    "botsort": TRACKERS_DIR / "botsort_mjf.yaml",  # + camera compensation and re-identification
 }
 
 
@@ -59,7 +59,7 @@ def tracker_config(name: str) -> str:
     if path is None:
         return name
     if not path.is_file():
-        raise FileNotFoundError(f"Config de tracker introuvable : {path}")
+        raise FileNotFoundError(f"Tracker config not found: {path}")
     return str(path)
 
 
@@ -77,11 +77,11 @@ def probe_video(path: str | Path) -> VideoInfo:
 
     cap = cv2.VideoCapture(str(path))
     if not cap.isOpened():
-        raise FileNotFoundError(f"Impossible d'ouvrir la vidéo : {path}")
+        raise FileNotFoundError(f"Cannot open the video: {path}")
     try:
         fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
         info = VideoInfo(
-            fps=float(fps) if fps > 0 else 25.0,  # certaines vieilles vidéos ne déclarent pas de fps
+            fps=float(fps) if fps > 0 else 25.0,  # some old videos do not declare an fps
             n_frames=int(cap.get(cv2.CAP_PROP_FRAME_COUNT)),
             width=int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)),
             height=int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)),
@@ -94,7 +94,7 @@ def probe_video(path: str | Path) -> VideoInfo:
 def frame_stride(src_fps: float, target_fps: float) -> int:
     """Sampling step: keep 1 frame out of `stride` to approach target_fps."""
     if target_fps <= 0:
-        raise ValueError("target_fps doit être > 0")
+        raise ValueError("target_fps must be > 0")
     return max(1, round(src_fps / target_fps))
 
 
@@ -188,13 +188,13 @@ def track_video(
     cut_threshold = CUT_THRESHOLD if cut_threshold is None else cut_threshold
     info = probe_video(video_path)
     stride = frame_stride(info.fps, target_fps)
-    inst_every = max(1, round((info.fps / stride) / inst_fps))  # 1 image analysée sur inst_every
+    inst_every = max(1, round((info.fps / stride) / inst_fps))  # 1 analyzed frame out of inst_every
     model = YOLO(model_name)
     tracker_cfg = tracker_config(tracker)
 
     cap = cv2.VideoCapture(str(video_path))
     if not cap.isOpened():
-        raise FileNotFoundError(f"Impossible d'ouvrir la vidéo : {video_path}")
+        raise FileNotFoundError(f"Cannot open the video: {video_path}")
 
     expected = int(np.ceil(info.n_frames / stride)) if info.n_frames > 0 else None
     bar = None
@@ -216,7 +216,7 @@ def track_video(
             prev_hist = hist
             if is_cut:
                 shot += 1
-                # Nouveau plan : on repart à zéro pour ne pas relier deux personnes différentes.
+                # New shot: start over so as not to link two different people.
                 trackers = getattr(getattr(model, "predictor", None), "trackers", None)
                 if trackers:
                     trackers[0].reset()
@@ -242,7 +242,7 @@ def track_video(
                         inst_shot.append(shot)
                         inst_probs.append([p[lab] for lab in musician_classifier.labels])
 
-            for _ in range(stride - 1):  # sauter les images non analysées
+            for _ in range(stride - 1):  # skip the frames that are not analyzed
                 if not cap.grab():
                     break
             frame_idx += stride
@@ -285,7 +285,7 @@ def save_tracks(path: str | Path, data: dict[str, np.ndarray]) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp.npz")
     np.savez_compressed(tmp, **data)
-    tmp.replace(path)  # écriture atomique : pas de fichier à moitié écrit si on interrompt
+    tmp.replace(path)  # atomic write: no half-written file if interrupted
 
 
 def load_tracks(path: str | Path) -> dict[str, np.ndarray]:

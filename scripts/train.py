@@ -52,7 +52,7 @@ from solodetection.utils.paths import feature_file, features_root, repo_path  # 
 def parse_folds(arg: str | None, cfg: dict, recs) -> list[int]:
     if arg is None:
         if cfg["split"]["val_fold"] is None:
-            raise SystemExit("split.val_fold est null : préciser --folds (ex. --folds all)")
+            raise SystemExit("split.val_fold is null: give --folds (e.g. --folds all)")
         return [int(cfg["split"]["val_fold"])]
     return dev_folds(recs) if arg == "all" else [int(x) for x in arg.split(",")]
 
@@ -64,23 +64,23 @@ def to_json(obj) -> str:
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", default=str(repo_path("configs/default.yaml")))
-    p.add_argument("--folds", default=None, help="'all', une liste '0,2', ou rien = split.val_fold du config")
-    p.add_argument("--modalities", default=None, help="ex. mert,panns,video (défaut : model.modalities du config)")
-    p.add_argument("--name", default=None, help="nom du run (défaut : bigru_<modalités>)")
+    p.add_argument("--folds", default=None, help="'all', a list '0,2', or nothing = split.val_fold from the config")
+    p.add_argument("--modalities", default=None, help="e.g. mert,panns,video (default: model.modalities from the config)")
+    p.add_argument("--name", default=None, help="run name (default: bigru_<modalities>)")
     p.add_argument("--device", default="cuda" if torch.cuda.is_available()
-                   else "mps" if torch.backends.mps.is_available() else "cpu", help="défaut : cuda, sinon mps (Mac), sinon cpu")
+                   else "mps" if torch.backends.mps.is_available() else "cpu", help="default: cuda, else mps (Mac), else cpu")
     p.add_argument("--song-norm", action="store_true",
-                   help="MERT et PANNs centrés-réduits par vidéo (défaut : data.song_norm du config)")
+                   help="MERT and PANNs standardized per video (default: data.song_norm from the config)")
     p.add_argument("--temporal", default=None, choices=TEMPORAL,
-                   help="modèle temporel : bigru | tcn (défaut : model.temporal du config). Préfixe du nom du run")
-    p.add_argument("--max-epochs", type=int, default=None, help="remplace train.max_epochs (ex. 2 pour tester)")
+                   help="temporal model: bigru | tcn (default: model.temporal from the config). Prefix of the run name")
+    p.add_argument("--max-epochs", type=int, default=None, help="overrides train.max_epochs (e.g. 2 to test)")
     p.add_argument("--seed", type=int, default=None,
-                   help="graine : tirage des extraits, dropout ET poids initiaux du modèle (défaut : train.seed du "
-                        "config, poids initiaux inchangés). Plusieurs graines = mesurer la variance d'un entraînement")
+                   help="seed: clip sampling, dropout AND initial model weights (default: train.seed from the "
+                        "config, initial weights unchanged). Several seeds = measure the variance of a training run")
     p.add_argument("--start-crop-p", type=float, default=None,
-                   help="part des extraits d'entraînement qui commencent au début de la vidéo (défaut : "
-                        "train.start_crop_p du config, 0). Avec la modalité pos : apprendre que les intros ne sont "
-                        "pas des solos")
+                   help="share of training clips that start at the beginning of the video (default: "
+                        "train.start_crop_p from the config, 0). With the pos modality: learn that intros are "
+                        "not solos")
     args = p.parse_args()
 
     cfg = load_config(args.config)
@@ -95,7 +95,7 @@ def main() -> int:
     mods = args.modalities.split(",") if args.modalities else list(mcfg.get("modalities", MODALITIES))
     unknown = set(mods) - set(MODALITIES)
     if unknown:
-        raise SystemExit(f"Modalités inconnues : {unknown} (possibles : {MODALITIES})")
+        raise SystemExit(f"Unknown modalities: {unknown} (possible: {MODALITIES})")
     window_s = float(cfg["data"]["window_s"])
     video_input = cfg["data"].get("video_features", "video_v2")
     margin = float(tcfg.get("ignore_margin_s", 1.0))
@@ -107,16 +107,16 @@ def main() -> int:
 
     recs = load_recordings(repo_path("annotations/solos_timecodes_split.csv"))
     folds = parse_folds(args.folds, cfg, recs)
-    dev = [r for r in recs if r.split in ("dev", "train")]   # le test n'est jamais chargé ici
+    dev = [r for r in recs if r.split in ("dev", "train")]   # the test set is never loaded here
     feat_dir = features_root(cfg["data"]["features_dir"])
-    (run_dir / PARAMS_FILE).unlink(missing_ok=True)   # réglages d'un entraînement précédent : plus valables
+    (run_dir / PARAMS_FILE).unlink(missing_ok=True)   # settings from a previous training: no longer valid
 
-    print(f"Run {run_dir.name} | {temporal} | modalités {mods} | song_norm {song_norm} | extraits au début {start_p:.0%} | "
+    print(f"Run {run_dir.name} | {temporal} | modalities {mods} | song_norm {song_norm} | clips at start {start_p:.0%} | "
           f"folds {folds} | device {args.device}")
-    print(f"Chargement des features de {len(dev)} vidéos de dev depuis {feat_dir} ...")
+    print(f"Loading features of {len(dev)} dev videos from {feat_dir} ...")
     t0 = time.time()
-    # Toutes les modalités sont chargées, même celles que le modèle n'utilise pas : la baseline
-    # zero-shot (PANNs + CLIP) est ainsi calculée de la même façon pour chaque run.
+    # All modalities are loaded, even those the model does not use: the zero-shot
+    # baseline (PANNs + CLIP) is thus computed the same way for every run.
     raw = {r.video_filename: load_raw(feat_dir, r.video_filename, MODALITIES, video_input, window_s) for r in dev}
     names_in = video_feature_names(feat_dir, dev[0].video_filename, video_input)
     panns_labels = load_features(feature_file(feat_dir, "panns/Cnn14", dev[0].video_filename))[1]["labels"]
@@ -129,9 +129,9 @@ def main() -> int:
         proc = fit_video_processor(raw, names_in, [r.video_filename for r in splits["train"]], window_s)
         seqs = {s: [make_sequence(r.video_filename, raw[r.video_filename], mods, proc, r, window_s, margin, song_norm)
                     for r in splits[s]] for s in ("train", "val")}
-        print(f"  train {len(seqs['train'])} vidéos, val {len(seqs['val'])} vidéos")
+        print(f"  train {len(seqs['train'])} videos, val {len(seqs['val'])} videos")
 
-        if args.seed is not None:   # poids initiaux tirés avec la graine (sinon : comme avant, inchangés)
+        if args.seed is not None:   # initial weights drawn with the seed (otherwise: as before, unchanged)
             torch.manual_seed(args.seed * 100 + fold)
 
         model = SoloDetector(mods, len(FAMILIES), proj_dim=mcfg.get("proj_dim", 64), hidden=mcfg.get("hidden", 64),
@@ -147,7 +147,7 @@ def main() -> int:
         if model.mix is not None:
             report["mert_layer_weights"] = [round(w, 4) for w in model.mix.weights()]
         report["best_epoch"] = info["best_epoch"]
-        print(f"  meilleure époque {info['best_epoch']} | paramètres de décodage {params.to_dict()}")
+        print(f"  best epoch {info['best_epoch']} | decoding parameters {params.to_dict()}")
         print(summary(report))
 
         out = run_dir / f"fold{fold}"
@@ -162,7 +162,7 @@ def main() -> int:
         oof += preds
 
     if len(folds) > 1:
-        print(f"\n=== Validation croisée ({len(folds)} folds, {len(oof)} vidéos hors-fold) ===")
+        print(f"\n=== Cross-validation ({len(folds)} folds, {len(oof)} out-of-fold videos) ===")
         params, _ = tune_params([(ps, pi, gt_segments(s.rec)) for s, ps, pi in oof], window_s,
                                 cfg.get("postprocess", {}).get("grid"))
         report = evaluate(oof, params, FAMILIES, window_s, panns_labels, names_in)
@@ -172,11 +172,11 @@ def main() -> int:
         report["start_crop_p"] = start_p
         (run_dir / "decode_params.json").write_text(to_json(params.to_dict()), encoding="utf-8")
         (run_dir / "cv_report.json").write_text(to_json(report), encoding="utf-8")
-        print(f"  paramètres de décodage communs {params.to_dict()}")
+        print(f"  shared decoding parameters {params.to_dict()}")
         print(summary(report))
-        print("\n=== Décodage semi-HMM (utilisé par predict.py et evaluate.py) ===", flush=True)
+        print("\n=== Semi-HMM decoding (used by predict.py and evaluate.py) ===", flush=True)
         subprocess.run([sys.executable, str(REPO_ROOT / "scripts/eval_semihmm.py"), "--run", str(run_dir)], check=True)
-    print(f"\nRésultats dans {run_dir}")
+    print(f"\nResults in {run_dir}")
     return 0
 
 

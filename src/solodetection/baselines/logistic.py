@@ -55,7 +55,7 @@ class LogisticBaseline:
         p_solo = self.solo.predict_proba(X)[:, 1]
         p_inst = np.full((len(X), self.n_instruments), 1.0 / self.n_instruments)
         if self.inst is not None:
-            p_inst[:] = 0.0                         # classe absente du train : probabilité 0
+            p_inst[:] = 0.0                         # class missing from train: probability 0
             p_inst[:, self.inst.classes_] = self.inst.predict_proba(X)
         return p_solo.astype(np.float32), p_inst.astype(np.float32)
 

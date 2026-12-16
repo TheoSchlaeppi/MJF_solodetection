@@ -76,7 +76,7 @@ def test_real_split_csv_has_no_leakage():
     """The repo's CSV: each concert in a single group, test separate from dev."""
     path = repo_path("annotations/solos_timecodes_split.csv")
     if not path.exists():
-        pytest.skip("CSV de split absent")
+        pytest.skip("split CSV missing")
     recs = load_recordings(path)
     groups = {}
     for r in recs:

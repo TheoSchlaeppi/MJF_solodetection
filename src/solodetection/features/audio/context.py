@@ -47,7 +47,7 @@ def audio_context(probs: np.ndarray, labels: list[str], window_s: float = 0.5) -
     idx = {l: i for i, l in enumerate(labels)}
     missing = [v for v in VOICE if v not in idx]
     if missing:
-        raise ValueError(f"Classes AudioSet absentes des labels PANNs : {missing}")
+        raise ValueError(f"AudioSet classes missing from the PANNs labels: {missing}")
     rel = _zscore(audio_family_probs(probs, labels))
     rel16 = moving_average(rel, max(1, int(round(SMOOTH_S / window_s))))
     voice = probs[:, [idx[v] for v in VOICE]]

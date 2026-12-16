@@ -222,9 +222,9 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# ===== MJF_solodetection : données et artefacts =====
-# Le dataset vit HORS du repo ($MJF_DATA_ROOT). Filet de sécurité au cas où :
-# /data/ contient aussi la copie locale du cache de features (data/features/, voir utils/paths.py)
+# ===== MJF_solodetection: data and artifacts =====
+# The dataset lives OUTSIDE the repo ($MJF_DATA_ROOT). Safety net just in case:
+# /data/ also holds the local copy of the feature cache (data/features/, see utils/paths.py)
 /data/
 /datasets/
 *.mp4
@@ -241,7 +241,7 @@ __marimo__/
 *.pt
 *.pth
 *.ckpt
-# Sorties d'entraînement (garder seulement le dossier)
+# Training outputs (keep only the folder)
 outputs/*
 !outputs/.gitkeep
 .pytest_tmp/

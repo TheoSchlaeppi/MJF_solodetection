@@ -13,9 +13,9 @@ from pathlib import Path
 
 import numpy as np
 
-# Famille -> mots-clés donnés à YOLO-World (en anglais : c'est la langue de CLIP).
-# Plusieurs mots par famille : YOLO-World reconnaît mieux certains termes que d'autres.
-# Familles alignées sur celles prévues pour les features (6 familles + "autre").
+# Family -> keywords given to YOLO-World (in English: the language of CLIP).
+# Several words per family: YOLO-World recognizes some terms better than others.
+# Families aligned with those planned for the features (6 families + "autre").
 INSTRUMENT_PROMPTS: dict[str, tuple[str, ...]] = {
     "saxophone": ("saxophone",),
     "cuivres":   ("trumpet", "trombone", "flugelhorn"),
@@ -23,7 +23,7 @@ INSTRUMENT_PROMPTS: dict[str, tuple[str, ...]] = {
     "basse":     ("bass guitar", "double bass"),
     "claviers":  ("piano", "keyboard", "organ", "synthesizer", "sampler", "drum machine"),
     "batterie":  ("drum kit", "cymbal", "conga drum"),
-    # Pas de "microphone" : il prenait la volute de la contrebasse pour un micro.
+    # No "microphone": it took the double bass scroll for a mic.
     "autre":     ("transverse flute", "violin", "harmonica"),
 }
 
@@ -48,11 +48,11 @@ def load_world_model(model_name: str = DEFAULT_WORLD_MODEL, prompts: list[str] |
     return model
 
 
-# --- Classification du musicien entier avec CLIP ------------------------------------------
-# YOLO-World cherche l'OBJET instrument : une flûte fine en basse résolution lui échappe.
-# Ici on découpe chaque personne et on demande à CLIP « que joue ce musicien ? » : il juge
-# l'ensemble (posture, mains à la bouche, échelle de l'instrument), pas seulement l'objet.
-# Label -> (famille, phrases décrivant la scène). Plusieurs phrases par label = plus robuste.
+# --- Classifying the whole musician with CLIP ------------------------------------------
+# YOLO-World looks for the instrument OBJECT: a thin flute at low resolution escapes it.
+# Here each person is cropped and CLIP is asked "what is this musician playing?": it judges
+# the whole (posture, hands at the mouth, instrument scale), not only the object.
+# Label -> (family, sentences describing the scene). Several sentences per label = more robust.
 MUSICIAN_LABELS: dict[str, tuple[str, tuple[str, ...]]] = {
     "flute":         ("autre",     ("a musician playing the flute", "a flutist playing a transverse flute")),
     "saxophone":     ("saxophone", ("a musician playing the saxophone", "a saxophonist")),
@@ -71,7 +71,7 @@ MUSICIAN_LABELS: dict[str, tuple[str, tuple[str, ...]]] = {
     "no instrument": ("aucun",     ("a person standing on stage", "a person in the audience")),
 }
 
-CLIP_MODEL = "ViT-B/32"  # même modèle que celui téléchargé pour YOLO-World (weights/clip)
+CLIP_MODEL = "ViT-B/32"  # same model as the one downloaded for YOLO-World (weights/clip)
 
 
 class MusicianClassifier:
@@ -89,7 +89,7 @@ class MusicianClassifier:
         self.labels = list(MUSICIAN_LABELS)
         self.family = {lab: MUSICIAN_LABELS[lab][0] for lab in self.labels}
 
-        # Un embedding texte par label = moyenne des embeddings de ses phrases.
+        # One text embedding per label = mean of the embeddings of its sentences.
         with torch.no_grad():
             embs = []
             for lab in self.labels:
@@ -118,7 +118,7 @@ class MusicianClassifier:
         return [dict(zip(self.labels, p.tolist())) for p in probs]
 
 
-# Colonnes de features : 6 familles (les instruments rares -> "autre", pas de colonne).
+# Feature columns: 6 families (rare instruments -> "autre", no column).
 FAMILY_COLUMNS = ("saxophone", "cuivres", "guitare", "basse", "claviers", "batterie")
 
 

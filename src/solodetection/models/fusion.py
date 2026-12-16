@@ -21,8 +21,8 @@ from .projection import LayerMix, Projection
 from .temporal import TCN_DEFAULTS, build_temporal
 
 INPUT_DIMS = {"mert": 768, "panns": 2048, "video": 38, "panns_ctx": 21, "pos": 4}
-# Déjà à l'échelle (z-scores, probabilités, positions dans [0, 1]) : pas de LayerNorm d'entrée. Pour pos
-# (4 valeurs), une LayerNorm effacerait l'information en ramenant chaque fenêtre à moyenne 0, variance 1.
+# Already scaled (z-scores, probabilities, positions in [0, 1]): no input LayerNorm. For pos
+# (4 values), a LayerNorm would erase the information by bringing each window to mean 0, variance 1.
 NO_INPUT_NORM = {"panns_ctx", "pos"}
 
 

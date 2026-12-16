@@ -2,15 +2,15 @@ numpy
 pyyaml
 torch
 torchaudio
-transformers>=4.38,<5   # le code de MERT ne renvoie pas les hidden_states avec transformers 5
-nnAudio          # requis par le code distant de MERT-v1
-librosa          # chargement + rééchantillonnage audio
+transformers>=4.38,<5   # MERT's code does not return hidden_states with transformers 5
+nnAudio          # required by the remote MERT-v1 code
+librosa          # audio loading + resampling
 pytest
 
-# --- Vidéo : YOLO-Pose + ByteTrack, cuts, CLIP (features/video/) ---
+# --- Video: YOLO-Pose + ByteTrack, cuts, CLIP (features/video/) ---
 ultralytics>=8.4,<9   # YOLO-Pose, ByteTrack / BoT-SORT, YOLO-World
-opencv-python         # lecture vidéo + fenêtres des visualiseurs (pas la version -headless)
-lap>=0.5.12           # association des pistes (ByteTrack)
+opencv-python         # video reading
+lap>=0.5.12           # track association (ByteTrack)
 tqdm
 pillow
-clip @ git+https://github.com/ultralytics/CLIP.git   # CLIP : classer les musiciens, vocabulaire de YOLO-World
+clip @ git+https://github.com/ultralytics/CLIP.git   # CLIP: classify musicians, YOLO-World vocabulary

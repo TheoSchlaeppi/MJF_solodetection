@@ -31,24 +31,24 @@ from solodetection.utils.paths import feature_file, features_root, repo_path  # 
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--run", required=True, help="dossier du run (outputs/runs/<nom>)")
+    p.add_argument("--run", required=True, help="run folder (outputs/runs/<name>)")
     p.add_argument("--config", default=str(repo_path("configs/default.yaml")))
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     p.add_argument("--decoder", choices=DECODERS, default="auto",
-                   help="auto = semi-HMM si le run a semihmm_params.json, sinon les règles")
+                   help="auto = semi-HMM if the run has semihmm_params.json, otherwise the rules")
     args = p.parse_args()
 
     cfg = load_config(args.config)
     ens = Ensemble(Path(args.run), args.device, args.decoder)
     feat_dir = features_root(cfg["data"]["features_dir"])
     test = [r for r in load_recordings(repo_path("annotations/solos_timecodes_split.csv")) if r.split == "test"]
-    print(f"{len(ens.members)} modèle(s) | {len(test)} vidéos de test | décodage {ens.decoder} {ens.params.to_dict()}")
+    print(f"{len(ens.members)} model(s) | {len(test)} test videos | decoding {ens.decoder} {ens.params.to_dict()}")
 
     items = []
     for r in test:
         raw = load_raw(feat_dir, r.video_filename, MODALITIES, ens.video_input, ens.window_s)
         ps, pi = ens.probabilities(r.video_filename, raw)
-        # Séquence annotée (labels + features brutes pour la baseline), sans modèle : pas de traitement vidéo.
+        # Annotated sequence (labels + raw features for the baseline), no model: no video processing.
         seq = make_sequence(r.video_filename, raw, [], None, r, ens.window_s)
         items.append((seq, ps, pi))
 

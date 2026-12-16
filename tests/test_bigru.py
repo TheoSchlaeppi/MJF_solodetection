@@ -30,7 +30,7 @@ def rec(solos, name="v.mp4") -> Recording:
                      solos=[Solo(a, b, inst) for a, b, inst in solos])
 
 
-# --- instruments et labels -------------------------------------------------------------------
+# --- instruments and labels -------------------------------------------------------------------
 def test_instrument_families_cover_all_annotations():
     recs = load_recordings(REPO_ROOT / "annotations" / "solos_timecodes_split.csv")
     fam = {s.instrument: instrument_family(s.instrument) for r in recs for s in r.solos}
@@ -49,7 +49,7 @@ def test_window_instruments():
     assert (inst[(t < 2) | (t >= 6)] == -1).all()
 
 
-# --- décodage ---------------------------------------------------------------------------------
+# --- decoding ---------------------------------------------------------------------------------
 def probs_for(segments, T, K=len(FAMILIES), noise=0.0, seed=0):
     """Perfect p_solo / p_inst (+ noise) for segments [(start_window, end_window, family)]."""
     rng = np.random.default_rng(seed)
@@ -63,7 +63,7 @@ def probs_for(segments, T, K=len(FAMILIES), noise=0.0, seed=0):
 
 
 def test_decode_splits_back_to_back_solos_by_instrument():
-    # Sax 20-60 s puis guitare 60-100 s, sans pause : une seule zone « solo », deux instruments.
+    # Sax 20-60 s then guitar 60-100 s, no pause: a single "solo" zone, two instruments.
     ps, pi = probs_for([(40, 120, 1), (120, 200, 0)], T=300)
     segs = decode(ps, pi, 0.5, DecodeParams(smooth_s=1.0, min_solo_s=8.0, inst_smooth_s=5.0))
     assert [(s.family) for s in segs] == [1, 0]
@@ -71,7 +71,7 @@ def test_decode_splits_back_to_back_solos_by_instrument():
 
 
 def test_decode_fills_gaps_and_drops_blips():
-    ps, pi = probs_for([(20, 80, 2), (84, 140, 2), (200, 204, 2)], T=300)   # trou de 2 s, puis 2 s isolées
+    ps, pi = probs_for([(20, 80, 2), (84, 140, 2), (200, 204, 2)], T=300)   # 2 s gap, then 2 isolated s
     segs = decode(ps, pi, 0.5, DecodeParams(smooth_s=1.0, min_solo_s=8.0, min_gap_s=4.0))
     assert len(segs) == 1 and segs[0].start_s == 10 and segs[0].end_s == 70
 
@@ -85,21 +85,21 @@ def test_decode_short_instrument_flicker_is_merged():
 
 def test_decode_hysteresis_keeps_edges_and_drops_weak_bumps():
     ps = np.full(300, 0.05)
-    ps[40:60] = 0.4; ps[60:100] = 0.8; ps[100:120] = 0.4      # solo 20-60 s, bords à 0,4
-    ps[200:240] = 0.4                                          # bosse qui ne touche jamais 0,5
+    ps[40:60] = 0.4; ps[60:100] = 0.8; ps[100:120] = 0.4      # solo 20-60 s, edges at 0.4
+    ps[200:240] = 0.4                                          # bump that never reaches 0.5
     pi = np.full((300, 3), 1 / 3)
     single = decode(ps, pi, 0.5, DecodeParams(threshold=0.5, smooth_s=1.0, min_solo_s=8.0))
     hyst = decode(ps, pi, 0.5, DecodeParams(threshold=0.5, low=0.3, smooth_s=1.0, min_solo_s=8.0))
     near = lambda segs, ref: len(segs) == len(ref) and all(  # noqa: E731  (lissage : ±1 s)
         abs(s.start_s - a) <= 1 and abs(s.end_s - b) <= 1 for s, (a, b) in zip(segs, ref))
-    assert near(single, [(30, 50)])   # seuil unique : seulement le milieu
-    assert near(hyst, [(20, 60)])     # hystérésis : bords récupérés, bosse à 0,4 ignorée
-    # low = None : identique au seuil unique (anciens decode_params.json)
+    assert near(single, [(30, 50)])   # single threshold: only the middle
+    assert near(hyst, [(20, 60)])     # hysteresis: edges recovered, bump at 0.4 ignored
+    # low = None: same as the single threshold (old decode_params.json)
     assert decode(ps, pi, 0.5, DecodeParams(threshold=0.5, low=None, smooth_s=1.0, min_solo_s=8.0)) == single
 
 
 def test_decode_min_part_s_keeps_short_solo_inside_zone():
-    # guitare 40 s, sax 12 s, guitare 40 s sans pause : min_solo_s = 22 absorbe le sax, min_part_s = 8 non.
+    # guitar 40 s, sax 12 s, guitar 40 s with no pause: min_solo_s = 22 absorbs the sax, min_part_s = 8 does not.
     ps, pi = probs_for([(0, 80, 0), (80, 104, 1), (104, 184, 0)], T=250)
     base = DecodeParams(smooth_s=1.0, min_solo_s=22.0, inst_smooth_s=1.0)
     assert [s.family for s in decode(ps, pi, 0.5, base)] == [0]
@@ -117,7 +117,7 @@ def test_tune_params_finds_good_threshold():
     assert scores["f1"] == 1.0 and scores["f1_inst"] == 1.0
 
 
-# --- métriques --------------------------------------------------------------------------------
+# --- metrics --------------------------------------------------------------------------------
 def test_segment_matching():
     assert iou((0, 10), (5, 15)) == 5 / 15
     pred = [Segment(0, 10, 1, 0.9, []), Segment(20, 30, 2, 0.9, []), Segment(50, 52, 0, 0.9, [])]
@@ -136,12 +136,12 @@ def test_average_precision():
 def test_zero_shot_picks_the_family_that_rises():
     T = 100
     audio = np.full((T, len(FAMILIES)), 0.2)
-    audio[:, 2] = 0.8                     # le piano accompagne tout le morceau : toujours fort
-    audio[40:60, 1] = 0.6                 # le sax monte pendant le solo
+    audio[:, 2] = 0.8                     # the piano accompanies the whole song: always loud
+    audio[40:60, 1] = 0.6                 # the sax rises during the solo
     assert zero_shot_family(audio, None, slice(40, 60)) == 1
 
 
-# --- modèle et entraînement -------------------------------------------------------------------
+# --- model and training -------------------------------------------------------------------
 def make_model(mods=("mert", "panns", "video"), **kw):
     torch.manual_seed(0)
     return SoloDetector(mods, len(FAMILIES), input_dims=DIMS, mert_layers=3, proj_dim=8, hidden=8, **kw)
@@ -165,7 +165,7 @@ def test_forward_shapes_and_missing_modality():
     b = to_torch(sample_batch([fake_seq(50, 0), fake_seq(30, 1)], 4, 40, np.random.default_rng(0)), "cpu")
     solo, inst = m(b["feats"], b["lengths"])
     assert solo.shape == (4, 40) and inst.shape == (4, 40, len(FAMILIES))
-    solo2, _ = m({**b["feats"], "video": None}, b["lengths"])          # vidéo absente : pas d'erreur
+    solo2, _ = m({**b["feats"], "video": None}, b["lengths"])          # video missing: no error
     assert torch.isfinite(solo2).all()
 
 
@@ -199,10 +199,10 @@ def test_training_learns_and_checkpoint_roundtrip(tmp_path):
     hist = info["history"]
     assert info["select_on"] == "ap"
     best = hist[info["best_epoch"] - 1]
-    assert best["val_ap"] == max(h["val_ap"] for h in hist[: info["best_epoch"]])   # époque gardée = meilleure AP
+    assert best["val_ap"] == max(h["val_ap"] for h in hist[: info["best_epoch"]])   # kept epoch = best AP
     assert best["val_ap"] > 0.9 and 0 <= best["val_inst_bacc"] <= 1
     ps, pi = predict(m, val_seqs[0], "cpu")
-    assert ps[25:45].mean() > ps[60:].mean() + 0.3                      # le solo ressort
+    assert ps[25:45].mean() > ps[60:].mean() + 0.3                      # the solo stands out
 
     save_checkpoint(tmp_path / "m.pt", m, families=list(FAMILIES))
     m2, ck = load_checkpoint(tmp_path / "m.pt")
@@ -225,14 +225,14 @@ def test_audio_context_relative_to_song():
     labels = [c for fam in FAMILIES for c in AUDIOSET_CLASSES[fam]] + list(VOICE) + ["Music"]
     T = 200
     probs = np.full((T, len(labels)), 0.1)
-    probs[:, labels.index("Piano")] = 0.8                 # piano fort tout le morceau
-    probs[80:120, labels.index("Saxophone")] = 0.6        # le sax monte pendant le solo
-    probs[:80, labels.index("Singing")] = 0.9             # chant au début seulement
+    probs[:, labels.index("Piano")] = 0.8                 # loud piano the whole song
+    probs[80:120, labels.index("Saxophone")] = 0.6        # the sax rises during the solo
+    probs[:80, labels.index("Singing")] = 0.9             # singing at the start only
     X = audio_context(probs, labels)
     assert X.shape == (T, N_FEATURES) and len(NAMES) == N_FEATURES == 21 and X.dtype == np.float32
     col = NAMES.index
-    assert X[100, col("rel_saxophone")] > 1.5 and X[10, col("rel_saxophone")] < 0   # actif 20 % du temps : z = 2
-    assert abs(X[100, col("rel_claviers")]) < 1e-6        # constant sur le morceau : z = 0, pas « fort »
+    assert X[100, col("rel_saxophone")] > 1.5 and X[10, col("rel_saxophone")] < 0   # active 20 % of the time: z = 2
+    assert abs(X[100, col("rel_claviers")]) < 1e-6        # constant over the song: z = 0, not "loud"
     assert X[10, col("voice_singing")] == np.float32(0.9) and X[100, col("rel_singing")] < 0
 
 
@@ -249,21 +249,21 @@ def test_model_with_context_modality_has_no_input_layernorm():
 def test_position_features_and_pos_modality():
     from solodetection.data.dataset import make_sequence, position_features, sample_batch
 
-    p = position_features(600, 0.5)                      # vidéo de 300 s
+    p = position_features(600, 0.5)                      # 300 s video
     assert p.shape == (600, 4) and p.dtype == np.float32
-    assert p[0, 0] == np.float32(0.25 / 30) and p[0, 1] == 1.0     # début : loin de la fin
-    assert p[-1, 1] == np.float32(0.25 / 30) and p[-1, 0] == 1.0   # fin : loin du début
-    assert p[119, 0] == 1.0                                         # 59,75 s > 30 s : saturé
-    assert np.isclose(p[119, 2], 59.75 / 120)                      # horizon 120 s : pas encore saturé
+    assert p[0, 0] == np.float32(0.25 / 30) and p[0, 1] == 1.0     # start: far from the end
+    assert p[-1, 1] == np.float32(0.25 / 30) and p[-1, 0] == 1.0   # end: far from the start
+    assert p[119, 0] == 1.0                                         # 59.75 s > 30 s: saturated
+    assert np.isclose(p[119, 2], 59.75 / 120)                      # 120 s horizon: not saturated yet
     assert position_features(0).shape == (0, 4)
 
     rng = np.random.default_rng(0)
     raw = {"panns": rng.standard_normal((50, 6)).astype(np.float32),
-           "panns_probs": rng.random((48, 5)).astype(np.float32)}  # 2 fenêtres de moins : coupe à 48
+           "panns_probs": rng.random((48, 5)).astype(np.float32)}  # 2 fewer windows: cut to 48
     s = make_sequence("v", raw, ["panns", "pos"], None, rec([(5.0, 10.0, "piano")]))
     assert list(s.feats) == ["panns", "pos"] and len(s) == 48
     assert np.array_equal(s.feats["pos"], position_features(48))
-    # un extrait garde la position dans la vidéo ENTIÈRE (pas « début d'extrait = début de vidéo »)
+    # a clip keeps its position in the WHOLE video (not "clip start = video start")
     b = sample_batch([s], 4, crop=10, rng=np.random.default_rng(3))
     first = b["feats"]["pos"][:, 0, 0]
     assert (first > 0.25 / 30).any()
@@ -281,7 +281,7 @@ def test_gt_segments_and_full_batch():
     assert b["feats"]["mert"].shape == (1, 33, 3, DIMS["mert"]) and b["lengths"].tolist() == [33]
 
 
-# --- baseline régression logistique ----------------------------------------------------------
+# --- logistic regression baseline ----------------------------------------------------------
 def test_logistic_baseline_learns_solo_and_instrument():
     from solodetection.baselines.logistic import fit_logistic, window_features
 
@@ -289,10 +289,10 @@ def test_logistic_baseline_learns_solo_and_instrument():
     K, seqs = len(FAMILIES), []
     for v in range(6):
         T, y, inst = 200, np.zeros(200, np.uint8), np.full(200, -1, np.int64)
-        y[60:140] = 1; inst[60:140] = v % 2                      # solo, famille 0 ou 1
+        y[60:140] = 1; inst[60:140] = v % 2                      # solo, family 0 or 1
         mert = rng.standard_normal((T, 13, DIMS["mert"])).astype(np.float16)
         panns = rng.standard_normal((T, DIMS["panns"])).astype(np.float32)
-        mert[y == 1, :, 0] += 2.0                                # signal « solo » dans MERT
+        mert[y == 1, :, 0] += 2.0                                # "solo" signal in MERT
         panns[inst >= 0, 0] += np.where(inst[inst >= 0] == 0, 2.0, -2.0)   # signal instrument
         seqs.append(Sequence(f"v{v}", {"mert": mert, "panns": panns}, y, np.ones(T, bool), inst))
     assert window_features(seqs[0]).shape == (200, DIMS["mert"] + DIMS["panns"])
@@ -304,7 +304,7 @@ def test_logistic_baseline_learns_solo_and_instrument():
             assert ps.shape == (200,) and pi.shape == (200, K) and np.allclose(pi.sum(1), 1, atol=1e-5)
             assert average_precision(ps, s.y) > 0.9
             assert (pi[s.inst >= 0].mean(0).argmax()) == s.inst[100]
-            assert pi[:, 2:].max() == 0                          # familles absentes du train : 0
+            assert pi[:, 2:].max() == 0                          # families missing from train: 0
 
 
 def test_song_norm_centers_audio_per_video_only():
@@ -318,12 +318,12 @@ def test_song_norm_centers_audio_per_video_only():
     x = song_normalize(raw["panns"])
     assert x.dtype == np.float32 and np.allclose(x.mean(0), 0, atol=1e-5) and np.allclose(x.std(0), 1, atol=1e-2)
     assert song_normalize(raw["mert"]).dtype == np.float16
-    assert np.allclose(song_normalize(np.ones((T, 3), np.float32)), 0)           # dimension constante : pas de NaN
+    assert np.allclose(song_normalize(np.ones((T, 3), np.float32)), 0)           # constant dimension: no NaN
     s = make_sequence("v", raw, ["mert", "panns", "panns_ctx"], None, song_norm=True)
     assert abs(float(s.feats["mert"].astype(np.float32).mean())) < 1e-2
-    assert np.array_equal(s.feats["panns_ctx"], raw["panns_ctx"])               # déjà relatif : inchangé
+    assert np.array_equal(s.feats["panns_ctx"], raw["panns_ctx"])               # already relative: unchanged
     s0 = make_sequence("v", raw, ["panns"], None)
-    assert np.array_equal(s0.feats["panns"], raw["panns"])                       # défaut : inchangé
+    assert np.array_equal(s0.feats["panns"], raw["panns"])                       # default: unchanged
 
 
 def test_start_crops():
@@ -332,15 +332,15 @@ def test_start_crops():
     rng = np.random.default_rng(0)
     s = make_sequence("v", {"panns": rng.standard_normal((400, 6)).astype(np.float32)}, ["panns", "pos"], None,
                       rec([(5.0, 10.0, "piano")]))
-    starts = lambda b: b["feats"]["pos"][:, 0, 0]                    # 1re fenêtre de chaque extrait
+    starts = lambda b: b["feats"]["pos"][:, 0, 0]                    # 1st window of each clip
     first = np.float32(0.25 / 30)
     b0 = sample_batch([s], 200, crop=20, rng=np.random.default_rng(1))
-    assert (starts(b0) == first).mean() < 0.05                      # tirage uniforme : presque jamais au début
+    assert (starts(b0) == first).mean() < 0.05                      # uniform sampling: almost never at the start
     b1 = sample_batch([s], 200, crop=20, rng=np.random.default_rng(1), start_p=0.5)
     assert 0.35 < (starts(b1) == first).mean() < 0.65
     assert (sample_batch([s], 8, crop=20, rng=np.random.default_rng(1), start_p=1.0)["feats"]["pos"][:, 0, 0]
             == first).all()
-    # start_p = 0 : exactement les mêmes extraits qu'avant l'option
+    # start_p = 0: exactly the same clips as before the option
     old = sample_batch([s], 8, crop=20, rng=np.random.default_rng(5))
     new = sample_batch([s], 8, crop=20, rng=np.random.default_rng(5), start_p=0.0)
     assert np.array_equal(old["feats"]["pos"], new["feats"]["pos"])

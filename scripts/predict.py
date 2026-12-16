@@ -34,30 +34,30 @@ from solodetection.utils.paths import feature_file, features_root, repo_path  # 
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--run", required=True, help="dossier du run (outputs/runs/<nom>)")
-    p.add_argument("--video", required=True, help="chemin d'un .mp4, ou nom d'une vidéo du dataset")
+    p.add_argument("--run", required=True, help="run folder (outputs/runs/<name>)")
+    p.add_argument("--video", required=True, help="path to an .mp4, or name of a dataset video")
     p.add_argument("--config", default=str(repo_path("configs/default.yaml")))
     p.add_argument("--device", default="cuda" if torch.cuda.is_available() else "cpu")
     p.add_argument("--out", default=str(repo_path("outputs/predictions")))
     p.add_argument("--decoder", choices=DECODERS, default="auto",
-                   help="auto = semi-HMM si le run a semihmm_params.json, sinon les règles")
+                   help="auto = semi-HMM if the run has semihmm_params.json, otherwise the rules")
     args = p.parse_args()
 
     cfg = load_config(args.config)
     ens = Ensemble(Path(args.run), args.device, args.decoder)
-    print(f"Décodage : {ens.decoder}")
+    print(f"Decoding: {ens.decoder}")
     path = Path(args.video)
     name = path.name
     shared = features_root(cfg["data"]["features_dir"]) if not path.is_file() else None
     if shared is not None and feature_file(shared, ens.video_input, name).exists():
         cache = shared
-        print(f"Vidéo du dataset : features lues dans {cache}")
+        print(f"Dataset video: features read from {cache}")
     elif path.is_file():
         cache = repo_path("outputs/predict_cache")
-        print(f"Nouvelle vidéo : features calculées dans {cache} (sautées si déjà faites)")
+        print(f"New video: features computed in {cache} (skipped if already done)")
         extract_new_video(path, cache, cfg, args.device, ens.modalities, ens.video_input)
     else:
-        raise SystemExit(f"Introuvable : ni un fichier, ni une vidéo du cache de features : {args.video}")
+        raise SystemExit(f"Not found: neither a file nor a video in the feature cache: {args.video}")
 
     raw = load_raw(cache, name, ens.modalities, ens.video_input, ens.window_s)
     p_solo, p_inst = ens.probabilities(name, raw)
@@ -66,14 +66,14 @@ def main() -> int:
     rows = [{"debut": format_time(s.start_s), "fin": format_time(s.end_s), "debut_s": round(s.start_s, 1),
              "fin_s": round(s.end_s, 1), "instrument": ens.families[s.family],
              "proba_instrument": round(s.family_probs[s.family], 3), "confiance_solo": round(s.confidence, 3),
-             # au tout début de la vidéo : intro ou solo, on ne peut pas trancher (README, règle intro/solo)
+             # at the very start of the video: intro or solo, cannot be decided (README, intro/solo rule)
              "type": "intro_solo" if is_intro_solo(s.start_s) else "solo"}
             for s in segs]
-    print(f"\n{name} : {len(rows)} solo(s) détecté(s) ({len(p_solo) * ens.window_s / 60:.1f} min)")
+    print(f"\n{name}: {len(rows)} solo(s) detected ({len(p_solo) * ens.window_s / 60:.1f} min)")
     for i, r in enumerate(rows, 1):
         print(f"  {i:2d}. {r['debut']:>8} -> {r['fin']:>8}  {r['instrument']:10s} "
-              f"(p instrument {r['proba_instrument']:.2f}, confiance solo {r['confiance_solo']:.2f})"
-              + ("  [intro/solo : début de vidéo]" if r["type"] == "intro_solo" else ""))
+              f"(p instrument {r['proba_instrument']:.2f}, solo confidence {r['confiance_solo']:.2f})"
+              + ("  [intro/solo: start of video]" if r["type"] == "intro_solo" else ""))
 
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
@@ -86,7 +86,7 @@ def main() -> int:
         w = csv.DictWriter(f, fieldnames=list(rows[0]) if rows else ["debut", "fin", "instrument"])
         w.writeheader()
         w.writerows(rows)
-    print(f"-> {out / (stem + '.json')} et .csv")
+    print(f"-> {out / (stem + '.json')} and .csv")
     return 0
 
 

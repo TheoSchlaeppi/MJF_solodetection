@@ -22,27 +22,27 @@ from .instruments import FAMILY_COLUMNS, family_probs
 from .kinematics import MOVING_SPEED, per_detection_kinematics, track_keys
 
 FRAMING_FEATURES = [
-    "person_present",     # part des images avec au moins une personne
-    "n_persons",          # nombre moyen de personnes
-    "main_area",          # taille de la personne principale (fraction de l'image)
-    "main_dominance",     # aire principale / aire de toutes les personnes
-    "cut_in_window",      # 1 si un cut dans la fenêtre
-    "zoom_rate",          # variation de log(main_area) par seconde (zoom avant > 0)
-    "main_id_stable",     # la personne principale reste la même d'une image à l'autre
+    "person_present",     # share of frames with at least one person
+    "n_persons",          # mean number of people
+    "main_area",          # size of the main person (fraction of the image)
+    "main_dominance",     # main area / area of all people
+    "cut_in_window",      # 1 if a cut in the window
+    "zoom_rate",          # change of log(main_area) per second (zoom in > 0)
+    "main_id_stable",     # the main person stays the same from one frame to the next
 ]
 KINEMATICS_FEATURES = [
-    "main_wrist_speed",       # vitesse des poignets de la personne principale
-    "motion_share_top",       # part du mouvement faite par la personne la plus active
-    "wrist_speed_max",        # vitesse des poignets de la personne qui bouge le plus
-    "main_wrists_raised",     # part des poignets au-dessus des épaules
-    "n_moving_persons",       # personnes dont les poignets bougent nettement
-    "main_hands_near_face",   # main(s) près du visage (vents)
+    "main_wrist_speed",       # wrist speed of the main person
+    "motion_share_top",       # share of the motion made by the most active person
+    "wrist_speed_max",        # wrist speed of the person who moves the most
+    "main_wrists_raised",     # share of wrists above the shoulders
+    "n_moving_persons",       # people whose wrists clearly move
+    "main_hands_near_face",   # hand(s) near the face (winds)
     "main_wrist_asym",        # |vitesse main gauche - main droite|
 ]
 RELIABILITY_FEATURES = [
-    "main_kpt_conf",      # confiance moyenne des points des bras
-    "motion_valid",       # part des images où la vitesse a pu être calculée
-    "main_track_age",     # depuis combien de temps la personne principale est suivie (max 5 s)
+    "main_kpt_conf",      # mean confidence of the arm keypoints
+    "motion_valid",       # share of frames where the speed could be computed
+    "main_track_age",     # how long the main person has been tracked (max 5 s)
 ]
 INSTRUMENT_FEATURES = ["main_person_has_inst"] + [f"inst_{f}" for f in FAMILY_COLUMNS]
 FEATURE_NAMES = FRAMING_FEATURES + KINEMATICS_FEATURES + RELIABILITY_FEATURES + INSTRUMENT_FEATURES
@@ -94,11 +94,11 @@ def compute_video_features(tracks: dict, window_s: float = 0.5) -> tuple[np.ndar
     conf = tracks["box_conf"].astype(np.float64)
     kconf = tracks["kpt_conf"].astype(np.float64)
     t_det = tracks["time_s"].astype(np.float64)
-    pos = np.searchsorted(frames, tracks["frame"].astype(np.int64))  # image de chaque détection
+    pos = np.searchsorted(frames, tracks["frame"].astype(np.int64))  # frame of each detection
     key = track_keys(tracks)
     kin = per_detection_kinematics(tracks, pos)
 
-    # --- 1. Une valeur par image analysée ----------------------------------------------
+    # --- 1. One value per analyzed frame ----------------------------------------------
     nan = np.full(F, np.nan)
     present, n_persons = np.zeros(F), np.zeros(F)
     main_area, dominance = np.zeros(F), np.zeros(F)
@@ -141,7 +141,7 @@ def compute_video_features(tracks: dict, window_s: float = 0.5) -> tuple[np.ndar
         arm_conf[p] = kin["arm_conf"][m]
         track_age[p] = min(t_det[m] - kin["track_start"][m], MAX_TRACK_AGE_S)
 
-    # Zoom et stabilité : comparaison avec l'image analysée précédente (même plan).
+    # Zoom and stability: comparison with the previous analyzed frame (same shot).
     zoom, stable = nan.copy(), nan.copy()
     for p in range(1, F):
         if main_key[p] == NO_MAIN:
@@ -154,7 +154,7 @@ def compute_video_features(tracks: dict, window_s: float = 0.5) -> tuple[np.ndar
             zoom[p] = np.clip((np.log(main_area[p]) - np.log(main_area[p - 1])) / dt,
                               -MAX_ZOOM_RATE, MAX_ZOOM_RATE)
 
-    # Instruments : probas CLIP de la personne principale, sur les images où elle a été classée.
+    # Instruments: CLIP probs of the main person, on the frames where they were classified.
     inst = np.full((F, len(INSTRUMENT_FEATURES)), np.nan)
     if "inst_probs" in tracks and len(tracks["inst_frame"]):
         labels = [str(x) for x in tracks["inst_labels"]]
@@ -164,7 +164,7 @@ def compute_video_features(tracks: dict, window_s: float = 0.5) -> tuple[np.ndar
             if p < F and main_key[p] == k:
                 inst[p] = family_probs(probs, labels)
 
-    # --- 2. Une valeur par fenêtre de 0,5 s ----------------------------------------------
+    # --- 2. One value per 0.5 s window ----------------------------------------------
     cols = {
         "person_present": _window_mean(present, win, T),
         "n_persons": _window_mean(n_persons, win, T),

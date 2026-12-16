@@ -1,15 +1,15 @@
-# Lance les 3 extractions (MERT, PANNs, video) en parallele sur le GPU.
-# Chaque extraction ecrit sa progression dans outputs/logs/<nom>.log.
+# Runs the 3 extractions (MERT, PANNs, video) in parallel on the GPU.
+# Each extraction writes its progress to outputs/logs/<name>.log.
 #
-#   .\scripts\extract_all.ps1 -Limit 1      # test sur 1 video
-#   .\scripts\extract_all.ps1               # tout le dataset (videos deja faites sautees)
+#   .\scripts\extract_all.ps1 -Limit 1      # test on 1 video
+#   .\scripts\extract_all.ps1               # whole dataset (videos already done are skipped)
 #
-# Suivre un log en direct (autre terminal) :
+# Follow a log live (another terminal):
 #   Get-Content outputs\logs\video.log -Wait -Tail 20
 
 param(
-    [int]$Limit = 0,          # 0 = toutes les videos
-    [string]$Device = "0",    # GPU pour la video ("cpu" pour forcer le CPU)
+    [int]$Limit = 0,          # 0 = all videos
+    [string]$Device = "0",    # GPU for the video ("cpu" to force the CPU)
     [switch]$Overwrite
 )
 
@@ -37,12 +37,12 @@ foreach ($name in $jobs.Keys) {
     $procs[$name] = Start-Process -FilePath $python -ArgumentList $jobs[$name] `
         -WorkingDirectory $repo -RedirectStandardOutput $out -RedirectStandardError $err `
         -NoNewWindow -PassThru
-    $null = $procs[$name].Handle   # sinon ExitCode reste vide (bug connu de Start-Process)
-    Write-Host "[$name] lance (PID $($procs[$name].Id)) -> $out"
+    $null = $procs[$name].Handle   # otherwise ExitCode stays empty (known Start-Process bug)
+    Write-Host "[$name] started (PID $($procs[$name].Id)) -> $out"
 }
 
-Write-Host "`nEn cours... (Ctrl+C n'arrete pas les processus : utiliser Stop-Process -Id <PID>)`n"
-# Afficher chaque resultat des que l'extraction correspondante se termine.
+Write-Host "`nRunning... (Ctrl+C does not stop the processes: use Stop-Process -Id <PID>)`n"
+# Show each result as soon as the matching extraction finishes.
 $start = Get-Date
 $pending = [System.Collections.ArrayList]@($jobs.Keys)
 $failed = 0
@@ -56,10 +56,10 @@ while ($pending.Count -gt 0) {
             Write-Host "[$name] OK apres $elapsed" -ForegroundColor Green
         } else {
             $failed++
-            Write-Host "[$name] ECHEC (code $code) apres $elapsed, fin du log d'erreur :" -ForegroundColor Red
+            Write-Host "[$name] FAILED (code $code) after $elapsed, end of the error log:" -ForegroundColor Red
             Get-Content (Join-Path $logDir "$name.err.log") -Tail 15
         }
-        if ($pending.Count -gt 0) { Write-Host "    encore en cours : $($pending -join ', ')" }
+        if ($pending.Count -gt 0) { Write-Host "    still running: $($pending -join ', ')" }
     }
     Start-Sleep -Seconds 5
 }

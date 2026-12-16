@@ -26,15 +26,15 @@ NOSE, L_EYE, R_EYE = 0, 1, 2
 L_SHOULDER, R_SHOULDER = 5, 6
 L_WRIST, R_WRIST = 9, 10
 L_HIP, R_HIP = 11, 12
-ARM_KPTS = slice(5, 11)  # épaules, coudes, poignets
+ARM_KPTS = slice(5, 11)  # shoulders, elbows, wrists
 
-# Proportions moyennes d'un adulte (largeur d'épaules ~0,4 m, torse ~0,5 m, nez-épaules ~0,25 m).
+# Average adult proportions (shoulder width ~0.4 m, torso ~0.5 m, nose-shoulders ~0.25 m).
 TORSO_TO_SW = 0.8
 HEAD_TO_SW = 1.6
-MIN_SCALE_FRAC = 0.02   # taille minimale (fraction de la largeur de l'image) pour calculer une vitesse
+MIN_SCALE_FRAC = 0.02   # minimum size (fraction of the image width) to compute a speed
 
-MOVING_SPEED = 1.0      # au-dessus (largeurs d'épaules / s), une personne « bouge nettement »
-NEAR_FACE_DIST = 0.6    # poignet à moins de 0.6 largeur d'épaules du visage = main au visage
+MOVING_SPEED = 1.0      # above this (shoulder widths / s), a person is "clearly moving"
+NEAR_FACE_DIST = 0.6    # wrist less than 0.6 shoulder width from the face = hand at the face
 
 
 def body_scale(xy: np.ndarray, c: np.ndarray, width: float) -> np.ndarray:
@@ -78,7 +78,7 @@ def _smooth3(x: np.ndarray) -> np.ndarray:
     pad = np.full((1,) + x.shape[1:], np.nan)
     stacked = np.stack([np.concatenate([pad, x[:-1]]), x, np.concatenate([x[1:], pad])])
     out = _nanmean(stacked, axis=0)
-    out[np.isnan(x)] = np.nan  # ne pas inventer de point là où il n'était pas visible
+    out[np.isnan(x)] = np.nan  # do not invent a point where it was not visible
     return out
 
 
@@ -99,26 +99,26 @@ def per_detection_kinematics(tracks: dict, pos: np.ndarray) -> dict[str, np.ndar
     Returns (N,): wrist_speed, wrist_asym, wrists_raised, hands_near_face, arm_conf, track_start.
     """
     W, H = float(tracks["width"]), float(tracks["height"])
-    xy = tracks["kpt_xyn"].astype(np.float64) * np.array([W, H])  # en pixels : x et y à la même échelle
+    xy = tracks["kpt_xyn"].astype(np.float64) * np.array([W, H])  # in pixels: x and y on the same scale
     c = tracks["kpt_conf"].astype(np.float64)
     t = tracks["time_s"].astype(np.float64)
     n = len(t)
     key = track_keys(tracks)
 
     sh_c = (xy[:, L_SHOULDER] + xy[:, R_SHOULDER]) / 2
-    scale = body_scale(xy, c, W)          # NaN si épaules invisibles ou personne trop petite
+    scale = body_scale(xy, c, W)          # NaN if shoulders invisible or person too small
     sh_ok = ~np.isnan(scale)
 
-    # Poignets relatifs au corps (N, 2 mains, 2 coords), NaN si invisibles.
+    # Wrists relative to the body (N, 2 hands, 2 coords), NaN if invisible.
     rel = (xy[:, [L_WRIST, R_WRIST]] - sh_c[:, None, :]) / scale[:, None, None]
     wrist_ok = (c[:, [L_WRIST, R_WRIST]] >= KPT_CONF) & sh_ok[:, None]
     rel[~wrist_ok] = np.nan
 
-    # Poignets au-dessus des épaules (y de l'image vers le bas -> y relatif < 0).
+    # Wrists above the shoulders (image y points down -> relative y < 0).
     raised = np.where(wrist_ok, (rel[..., 1] < 0).astype(np.float64), np.nan)
     wrists_raised = _nanmean(raised, axis=1)
 
-    # Main près du visage (nez, sinon milieu des yeux).
+    # Hand near the face (nose, otherwise midpoint of the eyes).
     eyes_ok = (c[:, L_EYE] >= KPT_CONF) & (c[:, R_EYE] >= KPT_CONF)
     face = np.where((c[:, NOSE] >= KPT_CONF)[:, None], xy[:, NOSE], (xy[:, L_EYE] + xy[:, R_EYE]) / 2)
     face_ok = ((c[:, NOSE] >= KPT_CONF) | eyes_ok) & sh_ok
@@ -130,7 +130,7 @@ def per_detection_kinematics(tracks: dict, pos: np.ndarray) -> dict[str, np.ndar
 
     arm_conf = c[:, ARM_KPTS].mean(axis=1)
 
-    # Vitesses : piste par piste, segment par segment (images analysées consécutives).
+    # Speeds: track by track, segment by segment (consecutive analyzed frames).
     speed_lr = np.full((n, 2), np.nan)
     track_start = t.copy()
     order = np.lexsort((pos, key))
@@ -138,7 +138,7 @@ def per_detection_kinematics(tracks: dict, pos: np.ndarray) -> dict[str, np.ndar
     splits = np.flatnonzero(np.diff(k_sorted)) + 1
     for idx in np.split(order, splits):
         if len(idx) == 0 or key[idx[0]] < 0:
-            continue  # piste non confirmée : une seule ligne, pas de vitesse
+            continue  # unconfirmed track: a single row, no speed
         track_start[idx] = t[idx].min()
         seg_splits = np.flatnonzero(np.diff(pos[idx]) != 1) + 1
         for s in np.split(idx, seg_splits):
@@ -151,7 +151,7 @@ def per_detection_kinematics(tracks: dict, pos: np.ndarray) -> dict[str, np.ndar
                 speed_lr[s[1:]] = np.where(dt > 0, d / dt, np.nan)
 
     wrist_speed = _nanmean(speed_lr, axis=1)
-    wrist_asym = np.abs(speed_lr[:, 0] - speed_lr[:, 1])  # NaN si une main manque
+    wrist_asym = np.abs(speed_lr[:, 0] - speed_lr[:, 1])  # NaN if a hand is missing
 
     return {
         "wrist_speed": wrist_speed,

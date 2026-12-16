@@ -52,10 +52,10 @@ def iou(a: tuple[float, float], b: tuple[float, float]) -> float:
     return inter / union if union > 0 else 0.0
 
 
-# Règle « intro/solo » (voir README, « Deux scores : strict et avec la règle intro/solo ») : un solo prédit qui
-# COMMENCE dans les INTRO_START_S premières secondes de la vidéo et ne touche AUCUN solo annoté n'est pas compté comme
-# fausse alarme dans le score « avec intros » (intro qu'on peut confondre avec un solo, ou solo non annoté).
-# Le score strict ne change pas et reste celui qui sert à régler le décodage.
+# "Intro/solo" rule (see README, "Two scores: strict and with the intro/solo rule"): a predicted solo that
+# STARTS within the first INTRO_START_S seconds of the video and touches NO annotated solo is not counted as a
+# false alarm in the "with intros" score (an intro that can be mistaken for a solo, or an unannotated solo).
+# The strict score does not change and remains the one used to tune the decoding.
 INTRO_START_S = 15.0
 
 
@@ -95,7 +95,7 @@ def aggregate_segments(stats: list[dict]) -> dict:
     tpi = sum(s["tp_inst"] for s in stats)
     n_pred, n_gt = sum(s["n_pred"] for s in stats), sum(s["n_gt"] for s in stats)
     n_intro = sum(s.get("n_intro", 0) for s in stats)
-    n_pred_i = n_pred - n_intro   # score « avec intros » : les intro/solo ne sont pas des fausses alarmes
+    n_pred_i = n_pred - n_intro   # "with intros" score: intro/solos are not false alarms
     on = [e for s in stats for e in s["onset_err"]]
     off = [e for s in stats for e in s["offset_err"]]
     return {

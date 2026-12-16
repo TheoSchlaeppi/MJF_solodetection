@@ -30,8 +30,8 @@ class DecodeParams:
     min_solo_s: float = 8.0
     min_gap_s: float = 4.0
     inst_smooth_s: float = 10.0
-    low: float | None = None          # seuil bas de l'hystérésis (None = threshold)
-    min_part_s: float | None = None   # durée min. d'un morceau d'instrument (None = min_solo_s)
+    low: float | None = None          # low hysteresis threshold (None = threshold)
+    min_part_s: float | None = None   # min. duration of an instrument part (None = min_solo_s)
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -41,9 +41,9 @@ class DecodeParams:
 class Segment:
     start_s: float
     end_s: float
-    family: int                 # indice dans FAMILIES
-    confidence: float           # p(solo) moyenne sur le segment
-    family_probs: list[float]   # p(instrument) moyenne sur le segment
+    family: int                 # index in FAMILIES
+    confidence: float           # mean p(solo) over the segment
+    family_probs: list[float]   # mean p(instrument) over the segment
 
 
 def moving_average(x: np.ndarray, size: int) -> np.ndarray:
@@ -110,15 +110,15 @@ def decode(p_solo: np.ndarray, p_inst: np.ndarray, window_s: float = 0.5,
            params: DecodeParams | None = None) -> list[Segment]:
     """p_solo (T,), p_inst (T, K) -> detected solos, sorted by start."""
     P = params or DecodeParams()
-    w = lambda s: max(1, int(round(s / window_s)))  # noqa: E731  secondes -> fenêtres
+    w = lambda s: max(1, int(round(s / window_s)))  # noqa: E731  seconds -> windows
     sm = moving_average(p_solo, w(P.smooth_s))
     low = P.threshold if P.low is None else min(P.low, P.threshold)
     active = sm >= low
-    for a, b in runs(active):            # hystérésis : la zone doit toucher le seuil haut
+    for a, b in runs(active):            # hysteresis: the zone must reach the high threshold
         if sm[a:b].max() < P.threshold:
             active[a:b] = False
 
-    # Combler les trous courts entre deux zones, puis retirer les zones courtes.
+    # Fill short gaps between two zones, then remove short zones.
     zones = runs(active)
     for (a0, b0), (a1, _) in zip(zones, zones[1:]):
         if a1 - b0 < w(P.min_gap_s):
@@ -139,16 +139,16 @@ def decode(p_solo: np.ndarray, p_inst: np.ndarray, window_s: float = 0.5,
     return segs
 
 
-# Le premier run (5 folds) choisissait min_solo_s = 15 et min_gap_s = 10, les maximums d'alors :
-# la grille va maintenant au-delà. Attention, min_solo_s élevé supprime aussi les vrais solos courts.
+# The first run (5 folds) chose min_solo_s = 15 and min_gap_s = 10, the maximums at the time:
+# the grid now goes beyond. Beware, a high min_solo_s also removes real short solos.
 DEFAULT_GRID = {
     "threshold": (0.3, 0.4, 0.5, 0.6, 0.7),
     "smooth_s": (1.0, 4.0, 8.0),
     "min_solo_s": (4.0, 8.0, 15.0, 22.0, 30.0),
     "min_gap_s": (2.0, 5.0, 10.0, 15.0, 20.0),
     "inst_smooth_s": (5.0, 15.0),
-    "low": (None, 0.2, 0.3, 0.4),       # combinaisons low >= threshold sautées (= seuil unique)
-    "min_part_s": (None, 4.0, 8.0, 15.0),  # combinaisons min_part_s >= min_solo_s sautées
+    "low": (None, 0.2, 0.3, 0.4),       # combinations low >= threshold skipped (= single threshold)
+    "min_part_s": (None, 4.0, 8.0, 15.0),  # combinations min_part_s >= min_solo_s skipped
 }
 
 

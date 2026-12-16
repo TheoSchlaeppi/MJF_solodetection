@@ -16,7 +16,7 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 
 from solodetection.features.video import pose_tracking as pt  # noqa: E402
 
-TMP = REPO_ROOT / "outputs" / "_test_pose_tracking"  # outputs/ n'est pas versionné
+TMP = REPO_ROOT / "outputs" / "_test_pose_tracking"  # outputs/ is not versioned
 
 
 class _Fake:
@@ -94,13 +94,13 @@ def test_tracker_configs_load_in_ultralytics():
     from ultralytics.trackers.track import TRACKER_MAP
     from ultralytics.utils import YAML, IterableSimpleNamespace
 
-    assert pt.TRACK_CONF <= 0.1  # sinon la 2e passe de ByteTrack ne reçoit rien
+    assert pt.TRACK_CONF <= 0.1  # otherwise ByteTrack's 2nd pass receives nothing
     for name in pt.TRACKERS:
         cfg = IterableSimpleNamespace(**YAML.load(pt.tracker_config(name)))
         assert cfg.tracker_type == name
         assert cfg.track_low_thresh >= pt.TRACK_CONF
-        tracker = TRACKER_MAP[cfg.tracker_type](args=cfg)  # ne doit pas lever d'erreur
-        assert tracker.max_frames_lost == cfg.track_buffer  # compté en images analysées (~10/s)
+        tracker = TRACKER_MAP[cfg.tracker_type](args=cfg)  # must not raise an error
+        assert tracker.max_frames_lost == cfg.track_buffer  # counted in analyzed frames (~10/s)
     assert pt.tracker_config("custom.yaml") == "custom.yaml"
 
 

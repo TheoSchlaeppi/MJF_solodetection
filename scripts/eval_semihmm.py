@@ -88,14 +88,14 @@ def load_items(run: Path) -> list[dict]:
         z = np.load(f)
         for i, name in enumerate(z["names"]):
             rec = recs[str(name)]
-            if rec.split == "exclu":   # run antérieur à l'exclusion de la vidéo
+            if rec.split == "exclu":   # run older than the exclusion of the video
                 continue
             if rec.split != "dev":
-                raise SystemExit(f"{name} n'est pas une vidéo de dev : le test ne sert pas ici")
+                raise SystemExit(f"{name} is not a dev video: the test set is not used here")
             items.append({"name": str(name), "fold": int(f.parent.name[4:]), "gt": gt_segments(rec),
                           "p_solo": z[f"p_solo_{i}"], "p_inst": z[f"p_inst_{i}"]})
     if len({it["fold"] for it in items}) < 2:
-        raise SystemExit(f"Il faut au moins 2 folds dans {run}/fold*/val_preds.npz (train.py --folds all)")
+        raise SystemExit(f"At least 2 folds are needed in {run}/fold*/val_preds.npz (train.py --folds all)")
     for fold in {it["fold"] for it in items}:
         prior = fit_prior([(it["gt"], len(it["p_solo"]) * WINDOW_S) for it in items if it["fold"] != fold],
                           len(FAMILIES))
@@ -107,8 +107,8 @@ def load_items(run: Path) -> list[dict]:
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--run", required=True, help="dossier du run (outputs/runs/<nom>)")
-    p.add_argument("--workers", type=int, default=None, help="processus parallèles (défaut : tous les cœurs)")
+    p.add_argument("--run", required=True, help="run folder (outputs/runs/<name>)")
+    p.add_argument("--workers", type=int, default=None, help="parallel processes (default: all cores)")
     args = p.parse_args()
 
     run = Path(args.run)
@@ -120,7 +120,7 @@ def main() -> int:
 
     report, nested_stats = {}, {}
     for name, params in methods.items():
-        print(f"\n=== {name} : {len(params)} réglages x {len(items)} vidéos ===", flush=True)
+        print(f"\n=== {name}: {len(params)} settings x {len(items)} videos ===", flush=True)
         with ProcessPoolExecutor(args.workers) as ex:
             stats = list(ex.map(partial(video_stats, params), items))
         counts = np.array([[[s[k] for k in ("tp", "tp_inst", "n_pred", "n_gt")] for s in row] for row in stats])
@@ -139,15 +139,15 @@ def main() -> int:
             "nested_fused_chained_3s": count_fused(items, preds, 3.0),
             "nested_fused_all": count_fused(items, preds, np.inf),
         }
-        for label, key in (("même protocole que cv_report", "same_protocol"), ("fold par fold", "nested")):
+        for label, key in (("same protocol as cv_report", "same_protocol"), ("fold by fold", "nested")):
             s = r[key]
-            print(f"  {label:29s} F1 inst {s['f1_inst']:.3f} | F1 {s['f1']:.3f} | précision {s['precision']:.3f} | "
-                  f"rappel {s['recall']:.3f} | {s['tp']} trouvés / {s['n_pred']} prédits / {s['n_gt']} annotés")
-            print(f"  {'  + règle intro/solo':29s} F1 inst {s['f1_inst_intro']:.3f} | F1 {s['f1_intro']:.3f} | "
-                  f"précision {s['precision_intro']:.3f} | {s['n_intro']} intro/solo au début non comptés")
-        print("  F1 inst par fold :", {f: round(v, 3) for f, v in r["nested_f1_inst_per_fold"].items()})
-        print(f"  solos fusionnés : {r['nested_fused_chained_3s']} (enchaînés <= 3 s), {r['nested_fused_all']} (tous)")
-        print(f"  réglages : {r['params']}")
+            print(f"  {label:29s} F1 inst {s['f1_inst']:.3f} | F1 {s['f1']:.3f} | precision {s['precision']:.3f} | "
+                  f"recall {s['recall']:.3f} | {s['tp']} found / {s['n_pred']} predicted / {s['n_gt']} annotated")
+            print(f"  {'  + intro/solo rule':29s} F1 inst {s['f1_inst_intro']:.3f} | F1 {s['f1_intro']:.3f} | "
+                  f"precision {s['precision_intro']:.3f} | {s['n_intro']} intro/solo at the start not counted")
+        print("  F1 inst per fold:", {f: round(v, 3) for f, v in r["nested_f1_inst_per_fold"].items()})
+        print(f"  merged solos: {r['nested_fused_chained_3s']} (chained <= 3 s), {r['nested_fused_all']} (all)")
+        print(f"  settings: {r['params']}")
 
     rng, diff = np.random.default_rng(0), []
     for _ in range(4000):
@@ -157,13 +157,13 @@ def main() -> int:
     report["nested_diff_f1_inst_ci95"] = np.percentile(diff, [2.5, 97.5]).tolist()
     report["nested_p_semi_hmm_better"] = float(np.mean(np.array(diff) > 0))
     lo, hi = report["nested_diff_f1_inst_ci95"]
-    print(f"\nsemi-HMM - règles (fold par fold, bootstrap sur les vidéos) : IC 95 % [{lo:+.3f} ; {hi:+.3f}], "
-          f"mieux dans {100 * report['nested_p_semi_hmm_better']:.0f} % des tirages")
+    print(f"\nsemi-HMM - rules (fold by fold, bootstrap over videos): 95 % CI [{lo:+.3f} ; {hi:+.3f}], "
+          f"better in {100 * report['nested_p_semi_hmm_better']:.0f} % of draws")
     out = run / "semihmm_report.json"
     out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     prior = fit_prior([(it["gt"], len(it["p_solo"]) * WINDOW_S) for it in items], len(FAMILIES))
     save_semi_hmm(run / PARAMS_FILE, SemiHMMParams(**report["semi_hmm"]["params"]), prior)
-    print(f"Écrit : {out} et {PARAMS_FILE}")
+    print(f"Written: {out} and {PARAMS_FILE}")
     return 0
 
 

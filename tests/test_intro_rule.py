@@ -27,16 +27,16 @@ def test_intro_not_counted_strict_unchanged():
     gt = [(60.0, 100.0, 0)]
     pred = [seg(0, 24), seg(60, 100), seg(200, 230)]
     st = match_segments(pred, gt)
-    assert st["n_pred"] == 3 and st["tp"] == 1 and st["n_intro"] == 1      # strict : 3 prédits
+    assert st["n_pred"] == 3 and st["tp"] == 1 and st["n_intro"] == 1      # strict: 3 predicted
     a = aggregate_segments([st])
-    assert a["precision"] == pytest.approx(1 / 3)                            # strict inchangé
-    assert a["precision_intro"] == pytest.approx(1 / 2)                      # l'intro ne compte pas
+    assert a["precision"] == pytest.approx(1 / 3)                            # strict unchanged
+    assert a["precision_intro"] == pytest.approx(1 / 2)                      # the intro does not count
     assert a["f1_inst_intro"] == pytest.approx(2 / (2 + 1))                  # tp 1, n_pred 2, n_gt 1
     assert a["f1_inst"] == pytest.approx(2 / (3 + 1))
 
 
 def test_long_prediction_starting_early_is_excused():
-    # pas de limite de durée : seul le début compte (le nombre excusé est affiché)
+    # no duration limit: only the start matters (the excused count is shown)
     assert match_segments([seg(7, 120)], [(300.0, 360.0, 0)])["n_intro"] == 1
 
 
@@ -45,7 +45,7 @@ def test_late_start_is_a_false_alarm():
 
 
 def test_touching_annotated_solo_stays_error():
-    # commence au début mais chevauche un solo annoté sans l'apparier (mal découpé) : reste une erreur
+    # starts at the beginning but overlaps an annotated solo without matching it (badly split): still an error
     st = match_segments([seg(0, 100)], [(30.0, 45.0, 0)])
     assert st["tp"] == 0 and st["n_intro"] == 0
 
@@ -56,7 +56,7 @@ def test_matched_solo_at_start_is_true_positive():
 
 
 def test_missed_solo_at_start_still_missed():
-    # règle à sens unique : un vrai solo du début non trouvé reste un solo raté
+    # one-way rule: a real solo at the start that is not found stays a missed solo
     a = aggregate_segments([match_segments([], [(0.0, 30.0, 0)])])
     assert a["recall"] == 0 and a["f1_intro"] == 0
 

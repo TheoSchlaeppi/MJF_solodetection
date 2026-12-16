@@ -27,7 +27,7 @@ def split_recordings(
     """Returns {'train', 'val', 'test'}. val_fold=None -> the whole dev set in train (final training)."""
     unknown = {r.split for r in recs} - {"dev", "train", "test", "exclu"}
     if unknown:
-        raise ValueError(f"Valeurs de split inconnues : {unknown}")
+        raise ValueError(f"Unknown split values: {unknown}")
     if val_fold is not None and val_fold not in dev_folds(recs):
         raise ValueError(f"Fold {val_fold} absent (folds : {dev_folds(recs)})")
     out = {"train": [], "val": [], "test": []}

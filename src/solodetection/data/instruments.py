@@ -8,8 +8,8 @@ from __future__ import annotations
 
 FAMILIES = ("guitare", "saxophone", "claviers", "cuivres", "basse", "batterie", "autre")
 
-# (motif cherché dans l'annotation en minuscules, famille). Le PREMIER motif trouvé dans le texte gagne,
-# donc « saxophone; trompette » -> saxophone, « piano / synthé » -> claviers.
+# (pattern searched in the lowercased annotation, family). The FIRST pattern found in the text wins,
+# so "saxophone; trompette" -> saxophone, "piano / synthé" -> claviers.
 _RULES = (
     ("sax", "saxophone"),
     ("guitar", "guitare"),

@@ -29,7 +29,7 @@ def make(spans, T=400, hi=0.9, lo=0.05):
 
 
 def test_prior(prior):
-    assert prior.chain == pytest.approx(2 / 7)           # 1 enchaînement sur 5 solos, lissé
+    assert prior.chain == pytest.approx(2 / 7)           # 1 chaining out of 5 solos, smoothed
     assert prior.family.sum() == pytest.approx(1)
     assert np.allclose(prior.follow.sum(1), 1)
     assert 40 < np.exp(prior.log_mean) < 60
@@ -71,7 +71,7 @@ def test_viterbi_matches_brute_force():
         got = viterbi(e0, e1, pr, 1.0, 0.3)
         inside = {t for a, b, _ in got for t in range(a, b)}
         path = sorted(got + [(t, t + 1, -1) for t in range(6) if t not in inside])
-        # On compare les scores : deux découpages différents peuvent être optimaux à égalité.
+        # Compare the scores: two different segmentations can be tied optimal.
         assert score(path, e0, e1, pr, 0.3) == pytest.approx(best)
         n_solos += len(got)
     assert n_solos > 0
@@ -91,9 +91,9 @@ def test_chained_solos_split_at_instrument_change(prior):
 
 def test_short_glitches_are_ignored(prior):
     ps, pi = make([(100, 220, 1)])
-    ps[150:154] = 0.1                 # trou de 2 s dans le solo
-    pi[180:184] = [0.9, 0.05, 0.05]   # instrument qui clignote 2 s
-    ps[300:304] = 0.9                 # fausse alerte de 2 s
+    ps[150:154] = 0.1                 # 2 s gap in the solo
+    pi[180:184] = [0.9, 0.05, 0.05]   # instrument flickering for 2 s
+    ps[300:304] = 0.9                 # 2 s false alarm
     segs = decode_semi_hmm(ps, pi, prior)
     assert [(s.start_s, s.end_s, s.family) for s in segs] == [(50, 110, 1)]
 

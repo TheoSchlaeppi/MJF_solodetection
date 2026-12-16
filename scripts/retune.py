@@ -32,7 +32,7 @@ from solodetection.utils.paths import feature_file, features_root, repo_path  # 
 
 def main() -> int:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--run", required=True, help="dossier du run (outputs/runs/<nom>)")
+    p.add_argument("--run", required=True, help="run folder (outputs/runs/<name>)")
     p.add_argument("--config", default=str(repo_path("configs/default.yaml")))
     args = p.parse_args()
 
@@ -48,14 +48,14 @@ def main() -> int:
         z = np.load(f)
         for i, name in enumerate(z["names"]):
             name = str(name)
-            if recs[name].split == "exclu":   # run antérieur à l'exclusion de la vidéo
+            if recs[name].split == "exclu":   # run older than the exclusion of the video
                 continue
             raw = load_raw(feat_dir, name, [m for m in MODALITIES if m != "mert"], video_input)  # baseline seule
             seq = make_sequence(name, raw, [], None, recs[name], window_s)
             items.append((seq, z[f"p_solo_{i}"], z[f"p_inst_{i}"]))
     if not items:
-        raise SystemExit(f"Aucune prédiction dans {run}/fold*/val_preds.npz (lancer scripts/train.py)")
-    print(f"{len(items)} vidéos hors-fold | recherche sur grille ...")
+        raise SystemExit(f"No predictions in {run}/fold*/val_preds.npz (run scripts/train.py)")
+    print(f"{len(items)} out-of-fold videos | grid search ...")
 
     params, _ = tune_params([(ps, pi, gt_segments(s.rec)) for s, ps, pi in items], window_s,
                             cfg.get("postprocess", {}).get("grid"))
@@ -70,10 +70,10 @@ def main() -> int:
     if (run / "cv_report.json").exists():
         old = json.loads((run / "cv_report.json").read_text(encoding="utf-8"))
         report["folds"], report["modalities"] = old.get("folds"), old.get("modalities")
-        print("AVANT\n" + summary(old))
+        print("BEFORE\n" + summary(old))
     (run / "decode_params.json").write_text(json.dumps(params.to_dict(), indent=2), encoding="utf-8")
     (run / "cv_report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
-    print(f"APRÈS (paramètres {params.to_dict()})\n" + summary(report))
+    print(f"AFTER (parameters {params.to_dict()})\n" + summary(report))
     return 0
 
 
