@@ -1,19 +1,19 @@
-"""CLI : entraînement du BiGRU (détection de solos + instrument) en validation croisée.
+"""CLI: training of the BiGRU (solo detection + instrument) in cross-validation.
 
-Pour chaque fold demandé : entraîne sur les autres folds du dev, s'arrête sur le fold de validation,
-choisit les paramètres de décodage sur ce fold, puis enregistre
-    outputs/runs/<nom>/fold<k>/model.pt       modèle + traitement vidéo + paramètres
-    outputs/runs/<nom>/fold<k>/report.json    métriques de validation (voir evaluation/report.py)
-    outputs/runs/<nom>/fold<k>/val_preds.npz  probabilités sur la validation
-Avec plusieurs folds, les prédictions hors-fold (tout le dev) donnent en plus
-    outputs/runs/<nom>/decode_params.json     paramètres de décodage communs (utilisés par predict/evaluate)
-    outputs/runs/<nom>/cv_report.json         métriques de validation croisée : LE chiffre à comparer
-Le test n'est jamais chargé ici (voir scripts/evaluate.py).
+For each requested fold: trains on the other dev folds, stops on the validation fold, chooses the
+decoding parameters on that fold, then saves
+    outputs/runs/<name>/fold<k>/model.pt       model + video processing + parameters
+    outputs/runs/<name>/fold<k>/report.json    validation metrics (see evaluation/report.py)
+    outputs/runs/<name>/fold<k>/val_preds.npz  probabilities on validation
+With several folds, the out-of-fold predictions (the whole dev set) also give
+    outputs/runs/<name>/decode_params.json     shared decoding parameters (used by predict/evaluate)
+    outputs/runs/<name>/cv_report.json         cross-validation metrics: THE figure to compare
+The test set is never loaded here (see scripts/evaluate.py).
 
-Exemples (depuis la racine du repo) :
-    .venv\\Scripts\\python.exe scripts/train.py                          # fold du config (val_fold)
-    .venv\\Scripts\\python.exe scripts/train.py --folds all              # 5 folds = modèle final (ensemble)
-    .venv\\Scripts\\python.exe scripts/train.py --folds all --modalities mert,panns --name audio_seul
+Examples (from the repo root):
+    .venv\\Scripts\\python.exe scripts/train.py                          # fold from the config (val_fold)
+    .venv\\Scripts\\python.exe scripts/train.py --folds all              # 5 folds = final model (ensemble)
+    .venv\\Scripts\\python.exe scripts/train.py --folds all --modalities mert,panns --name audio_only
     .venv\\Scripts\\python.exe scripts/train.py --folds all --modalities mert,panns,video --temporal tcn --seed 1
 """
 

@@ -1,11 +1,11 @@
-"""Ensemble des modèles des folds -> solos d'une vidéo.
+"""Ensemble of the fold models -> solos of a video.
 
-`train.py --folds all` produit un modèle par fold de validation croisée (chacun arrêté sur son propre
-fold de validation). On ne réentraîne pas de modèle final : on fait la moyenne des probabilités des
-5 modèles (plus stable qu'un seul modèle, et chaque modèle a vu 4/5 du dev).
-Décodage, avec des paramètres choisis sur les prédictions hors-fold :
-- "semi_hmm" (`semihmm_params.json`, écrit par scripts/eval_semihmm.py) : choisi d'office s'il existe ;
-- "regles" (`decode_params.json`) : seuil, lissage, durées minimales.
+`train.py --folds all` produces one model per cross-validation fold (each stopped on its own validation
+fold). No final model is retrained: the probabilities of the 5 models are averaged (more stable than a
+single model, and each model has seen 4/5 of dev).
+Decoding, with parameters chosen on the out-of-fold predictions:
+- "semi_hmm" (`semihmm_params.json`, written by scripts/eval_semihmm.py): used by default if it exists;
+- "regles" (`decode_params.json`): threshold, smoothing, minimum durations.
 """
 
 from __future__ import annotations
@@ -58,7 +58,7 @@ class Ensemble:
             self.params = DecodeParams(**ck0["decode_params"])
 
     def probabilities(self, name: str, raw: dict) -> tuple[np.ndarray, np.ndarray]:
-        """Moyenne des p(solo), p(instrument) des modèles. `raw` : sortie de dataset.load_raw."""
+        """Mean of the models' p(solo), p(instrument). `raw`: output of dataset.load_raw."""
         outs = []
         for model, proc, ck in self.members:
             seq = make_sequence(name, raw, model.modalities, proc, window_s=self.window_s,

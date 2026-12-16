@@ -1,10 +1,10 @@
-"""CLI : baseline régression logistique (sans modèle temporel), en validation croisée.
+"""CLI: logistic regression baseline (no temporal model), in cross-validation.
 
-Mêmes folds, mêmes features, même décodage et mêmes fichiers de sortie que scripts/train.py :
-    outputs/runs/<nom>/fold<k>/model.joblib, report.json, val_preds.npz
-    outputs/runs/<nom>/decode_params.json, cv_report.json   (avec plusieurs folds)
-Les chiffres de cv_report.json se comparent donc directement au BiGRU (et retune.py marche aussi).
-Le test n'est jamais chargé ici. CPU seulement, quelques minutes par fold.
+Same folds, same features, same decoding and same output files as scripts/train.py:
+    outputs/runs/<name>/fold<k>/model.joblib, report.json, val_preds.npz
+    outputs/runs/<name>/decode_params.json, cv_report.json   (with several folds)
+The cv_report.json figures are thus directly comparable with the BiGRU (and retune.py works too).
+The test set is never loaded here. CPU only, a few minutes per fold.
 
     .venv\\Scripts\\python.exe scripts/train_baseline.py --folds all --modalities mert,panns,video
     .venv\\Scripts\\python.exe scripts/train_baseline.py --folds all --modalities mert,panns,video --context-s 16

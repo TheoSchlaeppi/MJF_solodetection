@@ -1,1 +1,1 @@
-"""Détection de solos musicaux dans les concerts du Montreux Jazz Festival."""
+"""Detection of musical solos in Montreux Jazz Festival concert videos."""

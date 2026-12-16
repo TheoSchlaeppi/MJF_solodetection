@@ -1,1 +1,1 @@
-"""Baselines (audio seul, vidéo seule, heuristiques, classifieurs par fenêtre)."""
+"""Baselines (audio only, video only, heuristics, per-window classifiers)."""

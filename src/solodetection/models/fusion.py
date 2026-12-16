@@ -1,14 +1,14 @@
-"""Modèle complet : projections + Modality Dropout + concaténation + BiGRU (ou TCN) + 2 têtes.
+"""Full model: projections + Modality Dropout + concatenation + BiGRU (or TCN) + 2 heads.
 
     mert  (B,T,13,768) -> LayerMix -> Projection ─┐
-    panns (B,T,2048)   -> Projection ─────────────┼─ concat -> BiGRU -> tête solo        (B,T)    logit
-    video (B,T,38)     -> Projection ─────────────┤                  -> tête instrument  (B,T,K)  logits
-    panns_ctx (B,T,21) -> Projection ─────────────┤   (contraste au morceau + voix, sans LayerNorm)
-    pos   (B,T,4)      -> Projection ─────────────┘   (position dans la vidéo, sans LayerNorm)
+    panns (B,T,2048)   -> Projection ─────────────┼─ concat -> BiGRU -> solo head        (B,T)    logit
+    video (B,T,38)     -> Projection ─────────────┤                  -> instrument head  (B,T,K)  logits
+    panns_ctx (B,T,21) -> Projection ─────────────┤   (contrast to the song + voice, no LayerNorm)
+    pos   (B,T,4)      -> Projection ─────────────┘   (position in the video, no LayerNorm)
 
-La tête instrument n'est entraînée que sur les fenêtres de solo : elle répond à « SI c'est un solo,
-quel instrument ? ». Une modalité absente (None) est remplacée par des zéros, comme au Modality Dropout.
-Le modèle temporel est choisi par `temporal` ("bigru" par défaut, "tcn" : voir models/temporal.py).
+The instrument head is only trained on solo windows: it answers "IF this is a solo, which instrument?".
+A missing modality (None) is replaced by zeros, as in Modality Dropout.
+The temporal model is chosen with `temporal` ("bigru" by default, "tcn": see models/temporal.py).
 """
 
 from __future__ import annotations
@@ -67,7 +67,7 @@ class SoloDetector(nn.Module):
         return self.solo_head(h).squeeze(-1), self.inst_head(h)
 
     def config(self) -> dict:
-        """Arguments du constructeur (sauvegardés dans le checkpoint)."""
+        """Constructor arguments (saved in the checkpoint)."""
         return {
             "modalities": self.modalities, "n_instruments": self.inst_head.out_features,
             "mert_layers": self.mix.logits.numel() if self.mix is not None else 13,

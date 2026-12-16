@@ -1,1 +1,1 @@
-"""Boucle d'entraînement."""
+"""Training loop."""

@@ -1,8 +1,8 @@
-"""CLI : graphique des résultats de validation croisée de tous les runs (outputs/runs/*/cv_report.json).
+"""CLI: plot of the cross-validation results of all runs (outputs/runs/*/cv_report.json).
 
-    (a) F1 des solos avec le bon instrument (IoU >= 0,5), le chiffre principal, trié ;
-    (b) AP par fenêtre vs F1 avec instrument : un gain par fenêtre ne se traduit pas forcément en solos.
-BiGRU en bleu, baselines (régression logistique) en orange. Écrit outputs/figures/cv_results.png.
+    (a) F1 of the solos with the right instrument (IoU >= 0.5), the main figure, sorted;
+    (b) window AP vs F1 with instrument: a per-window gain does not necessarily translate into solos.
+BiGRU in blue, baselines (logistic regression) in orange. Writes outputs/figures/cv_results.png.
 
     .venv\\Scripts\\python.exe scripts/plot_results.py
 """

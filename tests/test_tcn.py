@@ -1,4 +1,4 @@
-"""Tests du TCN (models/temporal.py) et de l'option `temporal` du SoloDetector (données synthétiques, CPU)."""
+"""Tests of the TCN (models/temporal.py) and of the SoloDetector `temporal` option (synthetic data, CPU)."""
 
 from __future__ import annotations
 
@@ -76,7 +76,7 @@ def test_build_temporal_and_default_is_bigru():
 
 
 def test_old_bigru_checkpoint_config_still_loads():
-    """Un checkpoint d'avant l'option `temporal` (pas de clé « temporal ») redonne un BiGRU."""
+    """A checkpoint from before the `temporal` option (no "temporal" key) gives back a BiGRU."""
     cfg = {"modalities": ["panns"], "n_instruments": len(FAMILIES), "mert_layers": 13, "proj_dim": 8, "hidden": 8,
            "layers": 2, "dropout": 0.3, "modality_p": 0.3, "input_dims": {"panns": 6}}
     m = SoloDetector(**cfg)

@@ -1,1 +1,1 @@
-"""Inférence : probabilités -> solos (timecodes + instrument)."""
+"""Inference: probabilities -> solos (timecodes + instrument)."""

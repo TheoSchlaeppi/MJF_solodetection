@@ -1,4 +1,4 @@
-"""Tests PANNs sur poids aléatoires (sans télécharger le checkpoint)."""
+"""PANNs tests on random weights (without downloading the checkpoint)."""
 
 import numpy as np
 import pytest
@@ -27,7 +27,7 @@ def extractor():
 
 
 def test_parameter_count_matches_paper():
-    """Cnn14 : 80,8 M de paramètres (Kong et al., 2020), hors front-end STFT/mel."""
+    """Cnn14: 80.8 M parameters (Kong et al., 2020), excluding the STFT/mel front-end."""
     model = _build_cnn14()
     n = sum(p.numel() for k, p in model.named_parameters() if not k.startswith(("spectrogram", "logmel")))
     assert n == 80_753_615
@@ -83,7 +83,7 @@ def test_store_roundtrip(tmp_path):
 
 
 def test_context_clips_partial_last_window():
-    """Signal qui finit au milieu d'une fenêtre : le centre de la dernière fenêtre est après la fin."""
+    """Signal that ends in the middle of a window: the centre of the last window is after the end."""
     sr = 10
     wav = np.ones(32, dtype=np.float32)  # 3,2 s -> 7 fenêtres, dernier centre à 3,25 s
     clips = context_clips(wav, sr, 0.5, context_s=1.0)

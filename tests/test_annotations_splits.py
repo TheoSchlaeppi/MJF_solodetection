@@ -1,4 +1,4 @@
-"""Tests de lecture du CSV d'annotations et du découpage train/val/test."""
+"""Tests for reading the annotation CSV and the train/val/test split."""
 
 import pytest
 
@@ -73,7 +73,7 @@ def test_feature_file_name(tmp_path):
 
 
 def test_real_split_csv_has_no_leakage():
-    """Le CSV du repo : chaque concert dans un seul groupe, test séparé du dev."""
+    """The repo's CSV: each concert in a single group, test separate from dev."""
     path = repo_path("annotations/solos_timecodes_split.csv")
     if not path.exists():
         pytest.skip("CSV de split absent")

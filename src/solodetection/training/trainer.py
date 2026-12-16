@@ -1,18 +1,18 @@
-"""Entraînement, validation et checkpoints du SoloDetector.
+"""Training, validation and checkpoints of the SoloDetector.
 
-Loss = BCE(solo) sur les fenêtres non masquées
-     + inst_loss_weight × CE(instrument) sur les fenêtres de solo seulement,
-       avec des poids de classe ∝ 1/√fréquence (65 guitares contre 4 flûtes).
-Entraînement sur des extraits aléatoires de `crop_s` secondes ; validation sur les vidéos entières.
+Loss = BCE(solo) on the unmasked windows
+     + inst_loss_weight × CE(instrument) on the solo windows only,
+       with class weights ∝ 1/√frequency (65 guitars vs 4 flutes).
+Training on random crops of `crop_s` seconds; validation on whole videos.
 
-Choix de la meilleure époque (`select_on`) :
-  loss     (défaut) loss de validation.
-  ap       précision moyenne de p(solo) sur les fenêtres de validation.
-  ap_inst  moyenne de l'AP et de l'exactitude instrument (fenêtres de solo, équilibrée par classe).
-Essai en validation croisée (5 folds) : `ap` améliore l'AP des fenêtres (0,790 -> 0,816) mais dégrade
-le F1 des solos avec instrument (0,585 -> 0,535) : classer les fenêtres ne suffit pas à bien découper
-les solos, et l'instrument n'est pas regardé. D'où `loss` par défaut.
-Arrêt quand ce critère ne s'améliore plus depuis `patience` époques ; on garde la meilleure époque.
+Choice of the best epoch (`select_on`):
+  loss     (default) validation loss.
+  ap       average precision of p(solo) on the validation windows.
+  ap_inst  mean of the AP and the instrument accuracy (solo windows, class-balanced).
+Tried in cross-validation (5 folds): `ap` improves the window AP (0.790 -> 0.816) but degrades the
+solo F1 with instrument (0.585 -> 0.535): classifying windows is not enough to cut solos well, and the
+instrument is not looked at. Hence `loss` by default.
+Stops when this criterion has not improved for `patience` epochs; the best epoch is kept.
 """
 
 from __future__ import annotations
@@ -47,10 +47,10 @@ def to_torch(batch: dict, device) -> dict:
 
 
 def class_weights(seqs: list[Sequence], n_classes: int) -> np.ndarray:
-    """Poids ∝ 1/√(nombre de fenêtres de solo de la classe), moyenne 1.
+    """Weights ∝ 1/√(number of solo windows of the class), mean 1.
 
-    Une classe absente du train reçoit le plus grand poids (jamais 0 : une vidéo de validation qui
-    n'aurait que cette classe donnerait une loss NaN).
+    A class absent from train gets the largest weight (never 0: a validation video that only had
+    that class would give a NaN loss).
     """
     counts = np.bincount(np.concatenate([s.inst[s.inst >= 0] for s in seqs]), minlength=n_classes)
     present = counts > 0
@@ -70,7 +70,7 @@ def compute_loss(solo_logit, inst_logit, b: dict, cw: torch.Tensor, inst_w: floa
 
 @torch.no_grad()
 def predict(model: SoloDetector, seq: Sequence, device) -> tuple[np.ndarray, np.ndarray]:
-    """Vidéo entière -> p(solo) (T,), p(instrument) (T, K)."""
+    """Whole video -> p(solo) (T,), p(instrument) (T, K)."""
     model.eval()
     b = to_torch(full_batch(seq), device)
     solo, inst = model(b["feats"], b["lengths"])
@@ -79,7 +79,7 @@ def predict(model: SoloDetector, seq: Sequence, device) -> tuple[np.ndarray, np.
 
 @torch.no_grad()
 def evaluate_val(model, seqs: list[Sequence], cw, inst_w: float, device) -> dict:
-    """Loss (moyenne par vidéo) + AP de p(solo) + exactitude instrument équilibrée, sur la validation."""
+    """Loss (mean per video) + AP of p(solo) + balanced instrument accuracy, on validation."""
     model.eval()
     tot, parts, n = 0.0, {"bce": 0.0, "ce": 0.0}, 0
     P, Y, M, I_true, I_pred = [], [], [], [], []
@@ -106,13 +106,13 @@ def evaluate_val(model, seqs: list[Sequence], cw, inst_w: float, device) -> dict
 
 
 def selection_score(val: dict, select_on: str) -> float:
-    """Plus grand = meilleur."""
+    """Larger = better."""
     return -val["loss"] if select_on == "loss" else val[select_on]
 
 
 def train(model: SoloDetector, train_seqs: list[Sequence], val_seqs: list[Sequence], tcfg: dict,
           device, window_s: float = 0.5, log=print) -> dict:
-    """Entraîne `model` (modifié en place : poids de la meilleure époque) et renvoie l'historique."""
+    """Trains `model` (modified in place: weights of the best epoch) and returns the history."""
     c = {**DEFAULT_TRAIN, **(tcfg or {})}
     rng = np.random.default_rng(c["seed"])
     torch.manual_seed(c["seed"])

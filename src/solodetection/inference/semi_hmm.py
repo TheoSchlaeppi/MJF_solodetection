@@ -1,18 +1,18 @@
-"""Décodage par semi-HMM : le meilleur découpage du morceau ENTIER en « pas de solo » / « solo de <famille> ».
+"""Semi-HMM decoding: the best segmentation of the WHOLE song into "no solo" / "solo of <family>".
 
-Alternative aux règles de `postprocess.decode` (lissage, seuil, trous comblés, coupe au changement
-d'instrument), à partir des mêmes p(solo) et p(instrument), sans réentraîner le réseau.
+Alternative to the rules of `postprocess.decode` (smoothing, threshold, gap filling, split at instrument
+changes), from the same p(solo) and p(instrument), without retraining the network.
 
-États : 0 = pas de solo, 1..K = solo de la famille k-1. Score d'un découpage = somme de :
-- émissions, par pas de `step_s` : log(1 - p_solo) hors solo, log p_solo + inst_weight × log p_inst[k] en solo,
-  le tout × `evidence`. Les fenêtres voisines se ressemblent beaucoup (elles ne sont pas des preuves
-  indépendantes) : sans ce facteur < 1, les probabilités écraseraient durées et transitions ;
-- durées des solos : log-normale apprise sur les annotations (c'est le « semi » : un HMM simple ne sait
-  représenter que des durées géométriques, donc favorise les solos très courts). Hors solo : géométrique ;
-- transitions apprises : un solo est suivi soit d'une pause, soit directement d'un autre solo (y compris
-  de la même famille : deux guitaristes) ;
-- `solo_cost` par solo, pour régler le compromis précision / rappel.
-Viterbi trouve le découpage de score maximal, en O(T × durée max × K).
+States: 0 = no solo, 1..K = solo of family k-1. Score of a segmentation = sum of:
+- emissions, per `step_s` step: log(1 - p_solo) outside solos, log p_solo + inst_weight × log p_inst[k] in
+  a solo, all × `evidence`. Neighbouring windows are very similar (they are not independent evidence):
+  without this factor < 1, the probabilities would overwhelm durations and transitions;
+- solo durations: log-normal learned from the annotations (this is the "semi": a plain HMM can only
+  represent geometric durations, so it favours very short solos). Outside solos: geometric;
+- learned transitions: a solo is followed either by a pause or directly by another solo (including of
+  the same family: two guitarists);
+- `solo_cost` per solo, to tune the precision / recall trade-off.
+Viterbi finds the segmentation with the highest score, in O(T × max duration × K).
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ PARAMS_FILE = "semihmm_params.json"   # dans le dossier du run : réglages + Sol
 
 @dataclass
 class SemiHMMParams:
-    """Réglages choisis sur la validation."""
+    """Settings chosen on validation."""
     evidence: float = 0.2      # poids des probabilités du réseau face aux durées et transitions
     bias: float = 0.0          # ajouté au logit de p(solo) : > 0 = plus de solos
     inst_weight: float = 1.0   # poids de l'instrument dans les émissions
@@ -43,7 +43,7 @@ class SemiHMMParams:
 
 @dataclass
 class SoloPrior:
-    """Statistiques des annotations (train uniquement)."""
+    """Statistics of the annotations (train only)."""
     log_mean: float            # durée des solos : moyenne et écart-type de log(secondes)
     log_std: float
     rate_per_s: float          # débuts de solo par seconde passée hors solo
@@ -54,9 +54,9 @@ class SoloPrior:
 
 def fit_prior(videos: list[tuple[list[tuple[float, float, int]], float]], n_families: int,
               chain_gap_s: float = 3.0, smoothing: float = 1.0) -> SoloPrior:
-    """videos : [(solos annotés (début, fin, famille), durée de la vidéo en s)].
+    """videos: [(annotated solos (start, end, family), video duration in s)].
 
-    Peu de solos s'enchaînent : `follow` est lissé vers la fréquence globale des familles.
+    Few solos follow each other directly: `follow` is smoothed towards the global family frequency.
     """
     durations, n_chain, n_solos, idle = [], 0, 0, 0.0
     fam, pairs = np.zeros(n_families), np.zeros((n_families, n_families))
@@ -95,14 +95,14 @@ def load_semi_hmm(path: Path) -> tuple[SemiHMMParams, SoloPrior]:
 
 
 def _pool(x: np.ndarray, size: int) -> np.ndarray:
-    """Moyenne par blocs de `size` fenêtres (dernier bloc éventuellement plus court)."""
+    """Mean over blocks of `size` windows (the last block may be shorter)."""
     starts = np.arange(0, len(x), size)
     n = np.diff(np.append(starts, len(x)))
     return np.add.reduceat(x, starts, axis=0) / n.reshape((-1,) + (1,) * (x.ndim - 1))
 
 
 def emissions(p_solo: np.ndarray, p_inst: np.ndarray, P: SemiHMMParams) -> tuple[np.ndarray, np.ndarray]:
-    """-> log-scores (T,) hors solo et (T, K) en solo."""
+    """-> log-scores (T,) outside solos and (T, K) in a solo."""
     p = np.clip(np.asarray(p_solo, np.float64), EPS, 1 - EPS)
     z = np.log(p) - np.log1p(-p) + P.bias
     inst = np.log(np.clip(np.asarray(p_inst, np.float64), EPS, 1.0))
@@ -111,7 +111,7 @@ def emissions(p_solo: np.ndarray, p_inst: np.ndarray, P: SemiHMMParams) -> tuple
 
 def viterbi(e0: np.ndarray, e1: np.ndarray, prior: SoloPrior, step_s: float = 1.0, solo_cost: float = 0.0,
             max_solo_s: float = 600.0) -> list[tuple[int, int, int]]:
-    """Découpage optimal -> solos [(début, fin, famille)] en pas, fin exclue."""
+    """Optimal segmentation -> solos [(start, end, family)] in steps, end excluded."""
     T, K = e1.shape
     D = min(T, max(1, int(round(max_solo_s / step_s))))
     x = np.log(np.arange(1, D + 1) * step_s)
@@ -162,7 +162,7 @@ def viterbi(e0: np.ndarray, e1: np.ndarray, prior: SoloPrior, step_s: float = 1.
 
 def decode_semi_hmm(p_solo: np.ndarray, p_inst: np.ndarray, prior: SoloPrior, params: SemiHMMParams | None = None,
                     window_s: float = 0.5, step_s: float = 1.0) -> list[Segment]:
-    """p_solo (T,), p_inst (T, K) -> solos détectés, triés par début (même sortie que postprocess.decode)."""
+    """p_solo (T,), p_inst (T, K) -> detected solos, sorted by start (same output as postprocess.decode)."""
     P = params or SemiHMMParams()
     T = len(p_solo)
     if T == 0:

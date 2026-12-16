@@ -1,4 +1,4 @@
-"""Lecture/écriture des fichiers de features (.npz : un ou plusieurs tableaux + métadonnées JSON)."""
+"""Reading/writing of feature files (.npz: one or more arrays + JSON metadata)."""
 
 from __future__ import annotations
 

@@ -1,1 +1,1 @@
-"""Chargement des vidéos/annotations et découpage train/val/test."""
+"""Loading of videos/annotations and train/val/test split."""

@@ -1,4 +1,4 @@
-"""Semi-HMM : Viterbi comparé à une recherche exhaustive, et cas musicaux simples."""
+"""Semi-HMM: Viterbi compared with an exhaustive search, and simple musical cases."""
 
 import itertools
 
@@ -19,7 +19,7 @@ def prior():
 
 
 def make(spans, T=400, hi=0.9, lo=0.05):
-    """spans : [(début, fin, famille)] en fenêtres de 0,5 s."""
+    """spans: [(start, end, family)] in 0.5 s windows."""
     ps, pi = np.full(T, lo), np.full((T, K), 1 / K)
     for a, b, k in spans:
         ps[a:b] = hi
@@ -38,7 +38,7 @@ def test_prior(prior):
 
 
 def score(path, e0, e1, prior, cost):
-    """Score d'un découpage [(a, b, état)], état -1 = hors solo (un seul pas par élément hors solo)."""
+    """Score of a segmentation [(a, b, state)], state -1 = outside solo (a single step per outside-solo element)."""
     h, prev, s = prior.rate_per_s, -1, 0.0
     for a, b, k in path:
         if k < 0:

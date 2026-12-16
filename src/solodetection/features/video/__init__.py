@@ -1,1 +1,1 @@
-"""Branche vidéo."""
+"""Video branch."""

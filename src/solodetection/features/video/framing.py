@@ -1,7 +1,7 @@
-"""Aire relative des boîtes englobantes et détection des coupures caméra.
+"""Relative area of bounding boxes and detection of camera cuts.
 
-- Choix de la « personne principale » (celle que la caméra met en avant).
-- Détection des cuts par différence d'histogrammes de couleur entre images analysées.
+- Choice of the "main person" (the one the camera puts forward).
+- Cut detection by colour histogram difference between analysed frames.
 """
 
 from __future__ import annotations
@@ -22,16 +22,16 @@ CUT_THRESHOLD = 0.5
 
 
 def box_area(box_xyxyn: np.ndarray) -> np.ndarray:
-    """Aire normalisée (fraction de l'image) de boîtes (..., 4)."""
+    """Normalized area (fraction of the image) of boxes (..., 4)."""
     w = np.clip(box_xyxyn[..., 2] - box_xyxyn[..., 0], 0, 1)
     h = np.clip(box_xyxyn[..., 3] - box_xyxyn[..., 1], 0, 1)
     return w * h
 
 
 def valid_persons(box_xyxyn: np.ndarray, box_conf: np.ndarray) -> np.ndarray:
-    """Personnes à prendre en compte : assez sûres, et pas une tête du public en bas de l'image.
+    """People to take into account: confident enough, and not an audience head at the bottom of the image.
 
-    Public au premier plan = boîte qui commence dans les 40 % du bas ET touche le bord bas.
+    Audience in the foreground = box that starts in the bottom 40 % AND touches the bottom edge.
     """
     box_xyxyn = np.asarray(box_xyxyn).reshape(-1, 4)
     audience = (box_xyxyn[:, 1] > 0.6) & (box_xyxyn[:, 3] > 0.97)
@@ -39,11 +39,11 @@ def valid_persons(box_xyxyn: np.ndarray, box_conf: np.ndarray) -> np.ndarray:
 
 
 def select_main(box_xyxyn: np.ndarray, box_conf: np.ndarray, kpt_conf: np.ndarray) -> int:
-    """Indice de la personne principale sur une image, ou -1.
+    """Index of the main person in a frame, or -1.
 
-    = la plus grande boîte parmi les personnes valides dont les deux épaules sont visibles
-    (sinon, la plus grande parmi les valides). Les épaules visibles écartent les fragments
-    de corps et les boîtes coupées.
+    = the largest box among the valid people whose two shoulders are visible
+    (otherwise, the largest among the valid ones). Visible shoulders rule out body fragments
+    and cropped boxes.
     """
     valid = valid_persons(box_xyxyn, box_conf)
     if not valid.any():
@@ -58,7 +58,7 @@ def select_main(box_xyxyn: np.ndarray, box_conf: np.ndarray, kpt_conf: np.ndarra
 
 
 def frame_histogram(frame_bgr: np.ndarray) -> np.ndarray:
-    """Histogramme teinte × saturation d'une image réduite (rapide, peu sensible au bruit)."""
+    """Hue × saturation histogram of a downscaled frame (fast, not very sensitive to noise)."""
     import cv2
 
     small = cv2.resize(frame_bgr, (160, 90), interpolation=cv2.INTER_AREA)

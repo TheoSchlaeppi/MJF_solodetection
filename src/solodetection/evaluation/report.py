@@ -1,11 +1,11 @@
-"""Rapport d'évaluation sur un ensemble de vidéos annotées (validation ou test).
+"""Evaluation report on a set of annotated videos (validation or test).
 
-Pour chaque vidéo : p(solo), p(instrument) du modèle + solos annotés. Le rapport contient :
-  frame        métriques par fenêtre (AUC, AP, F1 à 0,5)
-  segments     solos détectés vs annotés (IoU >= 0,5) : précision, rappel, F1, F1 avec le bon
-               instrument, erreur médiane sur le début / la fin
-  instrument   sur les solos ANNOTÉS : tête apprise vs baseline zero-shot (PANNs + CLIP)
-  per_video    détail par vidéo
+For each video: the model's p(solo), p(instrument) + annotated solos. The report contains:
+  frame        per-window metrics (AUC, AP, F1 at 0.5)
+  segments     detected vs annotated solos (IoU >= 0.5): precision, recall, F1, F1 with the right
+               instrument, median start / end error
+  instrument   on the ANNOTATED solos: learned head vs zero-shot baseline (PANNs + CLIP)
+  per_video    per-video details
 """
 
 from __future__ import annotations
@@ -21,8 +21,8 @@ from solodetection.inference.postprocess import DecodeParams, decode
 def evaluate(items: list[tuple[Sequence, np.ndarray, np.ndarray]], params: DecodeParams, families: list[str],
              window_s: float = 0.5, panns_labels: list[str] | None = None,
              video_names: list[str] | None = None, decode_fn=None) -> dict:
-    """items : [(séquence annotée, p_solo (T,), p_inst (T, K))].
-    decode_fn(p_solo, p_inst) -> solos ; None = règles de postprocess.decode avec `params`."""
+    """items: [(annotated sequence, p_solo (T,), p_inst (T, K))].
+    decode_fn(p_solo, p_inst) -> solos; None = postprocess.decode rules with `params`."""
     K = len(families)
     P = np.concatenate([p for _, p, _ in items])
     Y = np.concatenate([s.y[: len(p)] for s, p, _ in items])

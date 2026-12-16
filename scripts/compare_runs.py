@@ -1,16 +1,16 @@
-"""CLI : comparer des configurations entraînées avec PLUSIEURS graines (moyenne ± écart-type).
+"""CLI: compare configurations trained with SEVERAL seeds (mean ± std).
 
-Un entraînement seul ne suffit pas : le même modèle réentraîné varie de 0,08 à 0,11 en F1 (voir README).
-On compare donc des GROUPES de runs (une configuration = plusieurs graines).
+A single training is not enough: the same model retrained varies by 0.08 to 0.11 in F1 (see README).
+So GROUPS of runs are compared (one configuration = several seeds).
 
-Chiffres lus dans chaque run :
-    semihmm_report.json -> F1 avec instrument « fold par fold » (réglages choisis sur 4 folds, évalués sur le
-                           5e), pour les règles ET le semi-HMM : le chiffre honnête à comparer ;
-    cv_report.json      -> AP des fenêtres (p(solo)).
+Figures read in each run:
+    semihmm_report.json -> "fold by fold" F1 with instrument (settings chosen on 4 folds, evaluated on the
+                           5th), for the rules AND the semi-HMM: the honest figure to compare;
+    cv_report.json      -> window AP (p(solo)).
 
-Exemple (depuis la racine du repo) :
-    python scripts/compare_runs.py base="outputs/runs/bigru_mert_panns_video_seed*" \
-                                   centre="outputs/runs/bigru_mert_panns_video_mert_c_panns_c_seed*"
+Example (from the repo root):
+    python scripts/compare_runs.py bigru="outputs/runs/bigru_mert_panns_video_seed*" \
+                                   tcn="outputs/runs/tcn_mert_panns_video_seed*"
 """
 
 from __future__ import annotations
@@ -37,8 +37,8 @@ def read_run(run: Path) -> dict | None:
 
 
 def read_diagnostic(run: Path) -> dict:
-    """Causes des erreurs (scripts/diagnose_errors.py), si le run en a une : solos fusionnés, mal découpés,
-    fausses alarmes qui touchent un solo annoté."""
+    """Error causes (scripts/diagnose_errors.py), if the run has them: fused solos, badly cut solos,
+    false alarms that touch an annotated solo."""
     f = run / "diagnostic.json"
     if not f.exists():
         return {}

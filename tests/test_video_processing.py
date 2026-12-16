@@ -1,4 +1,4 @@
-"""Tests du traitement des features vidéo et des labels (données synthétiques).
+"""Tests of the video feature processing and of the labels (synthetic data).
 
     .\\.venv\\python.exe tests/test_video_processing.py
 """

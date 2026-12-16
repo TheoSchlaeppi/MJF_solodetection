@@ -1,1 +1,1 @@
-"""Utilitaires communs."""
+"""Shared utilities."""

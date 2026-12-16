@@ -1,5 +1,5 @@
-"""Règle intro/solo : un solo prédit au tout début (<= 15 s), qui ne touche aucun solo annoté, n'est pas une fausse
-alarme dans le score « avec intros ». Le score strict ne change pas."""
+"""Intro/solo rule: a solo predicted at the very beginning (<= 15 s) that touches no annotated solo is not a false
+alarm in the "with intros" score. The strict score does not change."""
 
 import sys
 from pathlib import Path

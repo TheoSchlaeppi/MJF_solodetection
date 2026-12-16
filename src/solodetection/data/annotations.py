@@ -1,8 +1,7 @@
-"""Lecture du CSV de timecodes (annotations/solos_timecodes_split.csv).
+"""Reading of the timecode CSV (annotations/solos_timecodes_split.csv).
 
-Une ligne du CSV = un solo. On regroupe les lignes par fichier vidéo/audio pour
-obtenir une `Recording` : ses solos (en secondes) et son groupe de découpage
-(split test/dev, fold de validation croisée, période).
+One CSV row = one solo. Rows are grouped by video/audio file to build a `Recording`:
+its solos (in seconds) and its split group (test/dev split, cross-validation fold, period).
 """
 
 from __future__ import annotations
@@ -15,7 +14,7 @@ DEFAULT_FPS = 25.0  # images/s des timecodes HH:MM:SS:FF (PAL)
 
 
 def timecode_to_seconds(tc: str, fps: float = DEFAULT_FPS) -> float:
-    """'HH:MM:SS:FF' (ou 'HH:MM:SS') -> secondes."""
+    """'HH:MM:SS:FF' (or 'HH:MM:SS') -> seconds."""
     parts = [int(p) for p in tc.strip().replace("-", ":").split(":")]
     h, m, s = parts[:3]
     frames = parts[3] if len(parts) > 3 else 0
@@ -44,7 +43,7 @@ class Recording:
 
 
 def load_recordings(csv_path: str | Path, fps: float = DEFAULT_FPS) -> list[Recording]:
-    """Une `Recording` par fichier audio, dans l'ordre d'apparition du CSV."""
+    """One `Recording` per audio file, in order of appearance in the CSV."""
     recs: dict[str, Recording] = {}
     with open(csv_path, encoding="utf-8-sig", newline="") as f:
         for row in csv.DictReader(f):

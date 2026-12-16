@@ -1,22 +1,19 @@
-"""Probabilités AudioSet (PANNs Cnn14) et embeddings par fenêtre de 0,5 s.
+"""AudioSet probabilities (PANNs Cnn14) and embeddings per 0.5 s window.
 
-PANNs (Kong et al., 2020) est un CNN entraîné sur AudioSet : pour un extrait
-audio il donne la probabilité de 527 classes (instruments, chant, applaudissements,
-acclamations, ...). On l'utilise figé pour savoir quels instruments jouent et
-quel est le contexte sonore (arrêt du chant, applaudissements autour d'un solo).
+PANNs (Kong et al., 2020) is a CNN trained on AudioSet: for an audio clip it gives the probability of
+527 classes (instruments, singing, applause, cheering, ...). It is used frozen, to know which instruments
+are playing and what the sound context is (singing stops, applause around a solo).
 
-Pour chaque fenêtre de 0,5 s, on passe à Cnn14 un extrait de `context_s`
-secondes centré sur la fenêtre (Cnn14 a besoin d'un peu de contexte : il a été
-entraîné sur des extraits de 10 s). Sortie par fenêtre :
-  - probs : (527,) probabilités AudioSet (sigmoïde, pas une distribution)
-  - emb   : (2048,) embedding de l'avant-dernière couche
+For each 0.5 s window, Cnn14 receives a clip of `context_s` seconds centred on the window (Cnn14 needs
+some context: it was trained on 10 s clips). Output per window:
+  - probs : (527,) AudioSet probabilities (sigmoid, not a distribution)
+  - emb   : (2048,) embedding of the penultimate layer
 
-Le modèle est réécrit ici à l'identique de l'original
-(github.com/qiuqiangkong/audioset_tagging_cnn, licence MIT) au lieu d'utiliser le
-paquet `panns_inference`, qui télécharge ses fichiers dans ~/panns_data dès son
-import. Les poids et la liste des classes vont dans .cache/panns/ du projet.
-Le front-end (STFT + filtres mel) est stocké dans le checkpoint lui-même, donc
-aucune dépendance à torchlibrosa/librosa n'est nécessaire.
+The model is rewritten here identically to the original (github.com/qiuqiangkong/audioset_tagging_cnn,
+MIT licence) instead of using the `panns_inference` package, which downloads its files into ~/panns_data
+as soon as it is imported. Weights and the class list go into the project's .cache/panns/.
+The front-end (STFT + mel filters) is stored in the checkpoint itself, so no dependency on
+torchlibrosa/librosa is needed.
 """
 
 from __future__ import annotations
@@ -54,13 +51,13 @@ class PannsConfig:
 # --------------------------------------------------------------------------- modèle
 
 def _build_cnn14():
-    """Construit Cnn14 (mêmes noms de paramètres que le checkpoint officiel)."""
+    """Builds Cnn14 (same parameter names as the official checkpoint)."""
     import torch
     import torch.nn.functional as F
     from torch import nn
 
     class Stft(nn.Module):
-        """STFT sous forme de convolution 1D, comme torchlibrosa (poids lus dans le checkpoint)."""
+        """STFT as a 1D convolution, like torchlibrosa (weights read from the checkpoint)."""
 
         def __init__(self, n_fft: int, hop: int):
             super().__init__()
@@ -152,9 +149,9 @@ def load_labels(path: Path | None = None) -> list[str]:
 # --------------------------------------------------------------------------- fenêtres
 
 def context_clips(wav: np.ndarray, sr: int, window_s: float, context_s: float) -> np.ndarray:
-    """Pour chaque fenêtre, extrait de `context_s` s centré sur elle (zéros hors du signal).
+    """For each window, a clip of `context_s` s centred on it (zeros outside the signal).
 
-    Renvoie (n_windows, round(context_s * sr)).
+    Returns (n_windows, round(context_s * sr)).
     """
     n_win = n_windows(len(wav) / sr, window_s)
     ctx = int(round(context_s * sr))
@@ -190,7 +187,7 @@ class PannsExtractor:
 
     @classmethod
     def from_model(cls, model, cfg: PannsConfig | None = None, labels: list[str] | None = None):
-        """Construit l'extracteur autour d'un modèle déjà chargé (tests)."""
+        """Builds the extractor around an already loaded model (tests)."""
         import torch
 
         self = cls.__new__(cls)
@@ -203,7 +200,7 @@ class PannsExtractor:
         return self
 
     def extract(self, wav: np.ndarray) -> dict[str, np.ndarray]:
-        """Audio mono à 32 kHz -> {'probs': (n_windows, 527), 'emb': (n_windows, 2048)}."""
+        """Mono audio at 32 kHz -> {'probs': (n_windows, 527), 'emb': (n_windows, 2048)}."""
         clips = context_clips(wav, self.sr, self.cfg.window_s, self.cfg.context_s)
         probs, embs = [], []
         with self.torch.inference_mode():

@@ -1,20 +1,19 @@
-"""Vitesse des poignets normalisée par la taille du corps.
+"""Wrist speed normalized by body size.
 
-Toutes les mesures sont RELATIVES AU CORPS : position du poignet moins le milieu des épaules,
-divisée par la taille de la personne, exprimée en « largeurs d'épaules ». Cette taille est le
-MAX de trois estimations, car la largeur des épaules seule s'effondre quand le musicien est de
-profil (épaules superposées à l'écran -> division par ~0 -> vitesses absurdes) :
-  - largeur des épaules ;
-  - longueur du torse (épaules -> hanches) x TORSO_TO_SW, insensible au profil ;
-  - hauteur de la tête (nez -> épaules) x HEAD_TO_SW, utile en gros plan (hanches hors cadre).
-Une personne trop petite à l'écran (taille < MIN_SCALE_FRAC de la largeur de l'image) n'a pas
-de vitesse : ses points-clés sont trop imprécis. Conséquences :
-  - un panoramique ou un zoom de caméra déplace tout le corps -> vitesse relative ~ 0 ;
-  - gros plan ou plan large -> même échelle (« largeurs d'épaules ») ;
-  - un musicien qui marche sur scène sans jouer -> vitesse relative ~ 0.
-Les vitesses ne sont calculées qu'entre images CONSÉCUTIVES d'une même piste dans un même
-plan (jamais à travers un cut), après un léger lissage (moyenne glissante sur 3 images) qui
-réduit le tremblement des points-clés.
+All measures are RELATIVE TO THE BODY: wrist position minus the shoulder midpoint, divided by the size
+of the person, expressed in "shoulder widths". This size is the MAX of three estimates, because the
+shoulder width alone collapses when the musician is in profile (shoulders overlap on screen -> division
+by ~0 -> absurd speeds):
+  - shoulder width;
+  - torso length (shoulders -> hips) x TORSO_TO_SW, insensitive to profile;
+  - head height (nose -> shoulders) x HEAD_TO_SW, useful in close-ups (hips out of frame).
+A person too small on screen (size < MIN_SCALE_FRAC of the image width) gets no speed: their keypoints
+are too imprecise. Consequences:
+  - a camera pan or zoom moves the whole body -> relative speed ~ 0;
+  - close-up or wide shot -> same scale ("shoulder widths");
+  - a musician walking on stage without playing -> relative speed ~ 0.
+Speeds are only computed between CONSECUTIVE frames of the same track within the same shot (never
+across a cut), after a light smoothing (moving average over 3 frames) that reduces keypoint jitter.
 """
 
 from __future__ import annotations
@@ -39,9 +38,9 @@ NEAR_FACE_DIST = 0.6    # poignet à moins de 0.6 largeur d'épaules du visage =
 
 
 def body_scale(xy: np.ndarray, c: np.ndarray, width: float) -> np.ndarray:
-    """Taille de chaque personne en pixels, en équivalent « largeur d'épaules » (NaN si inconnue).
+    """Size of each person in pixels, as a "shoulder width" equivalent (NaN if unknown).
 
-    xy : (N, 17, 2) points en pixels ; c : (N, 17) confiances ; width : largeur de l'image.
+    xy: (N, 17, 2) points in pixels; c: (N, 17) confidences; width: image width.
     """
     sh_ok = (c[:, L_SHOULDER] >= KPT_CONF) & (c[:, R_SHOULDER] >= KPT_CONF)
     sh_c = (xy[:, L_SHOULDER] + xy[:, R_SHOULDER]) / 2
@@ -66,7 +65,7 @@ def body_scale(xy: np.ndarray, c: np.ndarray, width: float) -> np.ndarray:
 
 
 def _nanmean(a: np.ndarray, axis: int) -> np.ndarray:
-    """Moyenne en ignorant les NaN, NaN si tout est NaN (sans avertissement numpy)."""
+    """Mean ignoring NaNs, NaN if everything is NaN (without numpy warning)."""
     ok = ~np.isnan(a)
     n = ok.sum(axis=axis)
     s = np.where(ok, a, 0.0).sum(axis=axis)
@@ -75,7 +74,7 @@ def _nanmean(a: np.ndarray, axis: int) -> np.ndarray:
 
 
 def _smooth3(x: np.ndarray) -> np.ndarray:
-    """Moyenne glissante centrée sur 3 éléments le long de l'axe 0, en ignorant les NaN."""
+    """Centred moving average over 3 elements along axis 0, ignoring NaNs."""
     pad = np.full((1,) + x.shape[1:], np.nan)
     stacked = np.stack([np.concatenate([pad, x[:-1]]), x, np.concatenate([x[1:], pad])])
     out = _nanmean(stacked, axis=0)
@@ -84,7 +83,7 @@ def _smooth3(x: np.ndarray) -> np.ndarray:
 
 
 def track_keys(tracks: dict) -> np.ndarray:
-    """Identifiant unique de piste = (plan, ID). Pistes non confirmées (-1) : une clé par ligne."""
+    """Unique track identifier = (shot, ID). Unconfirmed tracks (-1): one key per row."""
     tid = tracks["track_id"].astype(np.int64)
     shot = tracks["shot"].astype(np.int64) if "shot" in tracks else np.zeros_like(tid)
     key = shot * 1_000_000 + tid
@@ -94,10 +93,10 @@ def track_keys(tracks: dict) -> np.ndarray:
 
 
 def per_detection_kinematics(tracks: dict, pos: np.ndarray) -> dict[str, np.ndarray]:
-    """Mesures par détection (une ligne = une personne sur une image).
+    """Measures per detection (one row = one person in one frame).
 
-    pos : position de chaque détection dans tracks["frames_analyzed"] (0, 1, 2, ...).
-    Renvoie (N,) : wrist_speed, wrist_asym, wrists_raised, hands_near_face, arm_conf, track_start.
+    pos: position of each detection in tracks["frames_analyzed"] (0, 1, 2, ...).
+    Returns (N,): wrist_speed, wrist_asym, wrists_raised, hands_near_face, arm_conf, track_start.
     """
     W, H = float(tracks["width"]), float(tracks["height"])
     xy = tracks["kpt_xyn"].astype(np.float64) * np.array([W, H])  # en pixels : x et y à la même échelle

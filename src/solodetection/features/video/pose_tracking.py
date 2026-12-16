@@ -1,28 +1,27 @@
-"""YOLO-Pose + ByteTrack à 10 FPS : squelettes suivis dans le temps.
+"""YOLO-Pose + ByteTrack at 10 FPS: skeletons tracked over time.
 
-Pour chaque vidéo on analyse ~10 images/s. Sur chaque image analysée, YOLO-Pose détecte les
-personnes et leurs 17 points-clés (format COCO), et ByteTrack leur attribue un identifiant
-stable d'une image à l'autre (les identifiants repartent à zéro après une coupure caméra,
-c'est attendu).
+For each video ~10 frames/s are analysed. On each analysed frame, YOLO-Pose detects people and their
+17 keypoints (COCO format), and ByteTrack gives them an identifier that is stable from one frame to the
+next (identifiers restart from zero after a camera cut, as expected).
 
-Sortie : un dictionnaire de tableaux numpy, une ligne par détection (personne × image),
-sauvegardé en .npz compressé. Coordonnées normalisées dans [0, 1] par la taille de l'image,
-pour que les vidéos de résolutions différentes (1970 vs 2020) soient comparables.
+Output: a dictionary of numpy arrays, one row per detection (person × frame), saved as a compressed
+.npz. Coordinates are normalized to [0, 1] by the image size, so that videos of different resolutions
+(1970 vs 2020) are comparable.
 
-    frame        (N,)        int32    indice de l'image dans la vidéo d'origine
-    time_s       (N,)        float32  temps en secondes
-    track_id     (N,)        int32    identifiant de piste (-1 si pas encore confirmé)
-    box_xyxyn    (N, 4)      float32  boîte (x1, y1, x2, y2) normalisée
-    box_conf     (N,)        float32  confiance de la détection
-    kpt_xyn      (N, 17, 2)  float32  points-clés (x, y) normalisés (0 si invisible)
-    kpt_conf     (N, 17)     float32  confiance de chaque point-clé
-    shot         (N,)        int32    numéro du plan (incrémenté à chaque cut)
-    frames_analyzed (F,)     int32    toutes les images analysées, y compris celles sans
-                                      personne détectée (utile pour le cadrage)
-    hist_diff    (F,)        float32  différence de couleur avec l'image analysée précédente
-    cut          (F,)        uint8    1 si un cut est détecté sur cette image
-    inst_*                            (option) classification CLIP de la personne principale
-    + métadonnées scalaires : src_fps, width, height, n_frames, stride, model, tracker
+    frame        (N,)        int32    frame index in the original video
+    time_s       (N,)        float32  time in seconds
+    track_id     (N,)        int32    track identifier (-1 if not yet confirmed)
+    box_xyxyn    (N, 4)      float32  normalized box (x1, y1, x2, y2)
+    box_conf     (N,)        float32  detection confidence
+    kpt_xyn      (N, 17, 2)  float32  normalized keypoints (x, y) (0 if invisible)
+    kpt_conf     (N, 17)     float32  confidence of each keypoint
+    shot         (N,)        int32    shot number (incremented at each cut)
+    frames_analyzed (F,)     int32    all analysed frames, including those with no person
+                                      detected (useful for framing)
+    hist_diff    (F,)        float32  colour difference with the previous analysed frame
+    cut          (F,)        uint8    1 if a cut is detected on this frame
+    inst_*                            (optional) CLIP classification of the main person
+    + scalar metadata: src_fps, width, height, n_frames, stride, model, tracker
 """
 
 from __future__ import annotations
@@ -55,7 +54,7 @@ TRACKERS = {
 
 
 def tracker_config(name: str) -> str:
-    """'bytetrack' / 'botsort' -> fichier de config MJF ; sinon renvoyé tel quel (chemin .yaml)."""
+    """'bytetrack' / 'botsort' -> MJF config file; otherwise returned as is (path to a .yaml)."""
     path = TRACKERS.get(name)
     if path is None:
         return name
@@ -73,7 +72,7 @@ class VideoInfo:
 
 
 def probe_video(path: str | Path) -> VideoInfo:
-    """Lit fps, nombre d'images et résolution d'une vidéo (sans la décoder)."""
+    """Reads the fps, number of frames and resolution of a video (without decoding it)."""
     import cv2
 
     cap = cv2.VideoCapture(str(path))
@@ -93,7 +92,7 @@ def probe_video(path: str | Path) -> VideoInfo:
 
 
 def frame_stride(src_fps: float, target_fps: float) -> int:
-    """Pas d'échantillonnage : on garde 1 image sur `stride` pour approcher target_fps."""
+    """Sampling step: keep 1 frame out of `stride` to approach target_fps."""
     if target_fps <= 0:
         raise ValueError("target_fps doit être > 0")
     return max(1, round(src_fps / target_fps))
@@ -112,7 +111,7 @@ def _empty_detections() -> dict[str, np.ndarray]:
 
 
 def _to_numpy(x) -> np.ndarray:
-    """Tenseur torch (ou déjà numpy) -> numpy."""
+    """Torch tensor (or already numpy) -> numpy."""
     if hasattr(x, "cpu"):
         x = x.cpu()
     if hasattr(x, "numpy"):
@@ -121,7 +120,7 @@ def _to_numpy(x) -> np.ndarray:
 
 
 def result_to_detections(result, frame_idx: int, fps: float) -> dict[str, np.ndarray]:
-    """Convertit un résultat Ultralytics (une image) en tableaux, une ligne par personne."""
+    """Converts an Ultralytics result (one frame) into arrays, one row per person."""
     boxes = getattr(result, "boxes", None)
     n = 0 if boxes is None else len(boxes)
     if n == 0:
@@ -172,13 +171,13 @@ def track_video(
     musician_classifier=None,
     inst_fps: float = 2.0,
 ) -> dict[str, np.ndarray]:
-    """Lance YOLO-Pose + tracker sur une vidéo et renvoie les détections suivies.
+    """Runs YOLO-Pose + tracker on a video and returns the tracked detections.
 
-    En plus des détections :
-      - détecte les cuts (histogrammes de couleur) et remet le tracker à zéro à chaque cut ;
-        `shot` (numéro de plan) est ajouté à chaque détection ;
-      - si `musician_classifier` (instruments.MusicianClassifier) est fourni, classe la
-        personne principale avec CLIP ~`inst_fps` fois par seconde.
+    On top of the detections:
+      - detects cuts (colour histograms) and resets the tracker at each cut;
+        `shot` (shot number) is added to each detection;
+      - if `musician_classifier` (instruments.MusicianClassifier) is given, classifies the
+        main person with CLIP ~`inst_fps` times per second.
     """
     import cv2
     from ultralytics import YOLO

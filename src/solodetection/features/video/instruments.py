@@ -1,11 +1,10 @@
-"""(Optionnel) YOLO-World : association instruments visibles <-> squelettes.
+"""(Optional) Instrument recognition on video: YOLO-World vocabulary and CLIP classification of a person.
 
-YOLO-World est un détecteur « à vocabulaire ouvert » : on lui donne des mots (« saxophone »,
-« drum kit »...) et il cherche ces objets dans l'image, sans réentraînement.
+YOLO-World is an "open-vocabulary" detector: it is given words ("saxophone", "drum kit"...) and looks
+for these objects in the image, without retraining.
 
-Ce module définit pour l'instant le vocabulaire (familles d'instruments -> mots-clés) et le
-chargement du modèle. Les features (instrument tenu par la personne principale) viendront
-une fois la détection validée à l'œil avec scripts/visualize_instruments.py.
+This module defines the vocabulary (instrument families -> keywords), loads the model, and classifies
+the main person with CLIP zero-shot (the `inst_*` video features).
 """
 
 from __future__ import annotations
@@ -32,7 +31,7 @@ DEFAULT_WORLD_MODEL = "yolov8s-worldv2.pt"
 
 
 def prompt_list() -> list[str]:
-    """Tous les mots-clés, dans un ordre fixe (l'indice = la classe YOLO-World)."""
+    """All keywords, in a fixed order (the index = the YOLO-World class)."""
     return [p for prompts in INSTRUMENT_PROMPTS.values() for p in prompts]
 
 
@@ -41,7 +40,7 @@ def prompt_to_family() -> dict[str, str]:
 
 
 def load_world_model(model_name: str = DEFAULT_WORLD_MODEL, prompts: list[str] | None = None):
-    """Charge YOLO-World et fixe son vocabulaire (calcule les embeddings texte CLIP une fois)."""
+    """Loads YOLO-World and sets its vocabulary (computes the CLIP text embeddings once)."""
     from ultralytics import YOLOWorld
 
     model = YOLOWorld(model_name)
@@ -76,7 +75,7 @@ CLIP_MODEL = "ViT-B/32"  # même modèle que celui téléchargé pour YOLO-World
 
 
 class MusicianClassifier:
-    """Zero-shot CLIP sur le découpage d'une personne -> probabilité par label."""
+    """CLIP zero-shot on the crop of a person -> probability per label."""
 
     def __init__(self, device: str = "cpu", weights_dir: str | Path | None = None):
         import clip
@@ -102,7 +101,7 @@ class MusicianClassifier:
             self.text_emb = torch.stack(embs)  # (L, D)
 
     def classify(self, crops_bgr: list) -> list[dict[str, float]]:
-        """crops_bgr : images (numpy BGR, OpenCV) -> une distribution de probas par image."""
+        """crops_bgr: images (numpy BGR, OpenCV) -> one probability distribution per image."""
         if not crops_bgr:
             return []
         import cv2
@@ -124,9 +123,9 @@ FAMILY_COLUMNS = ("saxophone", "cuivres", "guitare", "basse", "claviers", "batte
 
 
 def family_probs(probs, labels) -> np.ndarray:
-    """Probas CLIP par label -> [a_un_instrument, p(saxophone), ..., p(batterie)] (7 valeurs).
+    """CLIP probabilities per label -> [has_instrument, p(saxophone), ..., p(drums)] (7 values).
 
-    a_un_instrument = 1 - p(chanteur) - p(pas d'instrument).
+    has_instrument = 1 - p(singer) - p(no instrument).
     """
     probs = np.asarray(probs, dtype=np.float64).reshape(-1)
     fam = [MUSICIAN_LABELS.get(str(lab), ("autre",))[0] for lab in labels]
@@ -138,7 +137,7 @@ def family_probs(probs, labels) -> np.ndarray:
 
 
 def crop_person(frame, xyxy, margin: float = 0.15):
-    """Découpe une personne avec une marge (pour garder l'instrument qui dépasse du corps)."""
+    """Crops a person with a margin (to keep the instrument that sticks out of the body)."""
     h, w = frame.shape[:2]
     x1, y1, x2, y2 = xyxy
     mx, my = (x2 - x1) * margin, (y2 - y1) * margin

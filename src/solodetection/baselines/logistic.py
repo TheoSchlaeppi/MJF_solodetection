@@ -1,17 +1,17 @@
-"""Baseline apprise SANS modèle temporel : régression logistique fenêtre par fenêtre.
+"""Learned baseline WITHOUT a temporal model: per-window logistic regression.
 
-Mêmes features, mêmes folds, même décodage que le BiGRU : seule la lecture du temps change.
-Comparer les deux dit ce que le BiGRU apporte.
+Same features, same folds and same decoding as the BiGRU: only the reading of time changes.
+Comparing the two tells what the BiGRU brings.
 
-    variante 0 (context_s = 0)  chaque fenêtre de 0,5 s est classée seule ;
-    variante ctx (context_s > 0) on ajoute la moyenne des features sur ± context_s / 2 autour de la
-                                 fenêtre : du contexte, mais fixe et sans réseau récurrent.
-Si la variante ctx rattrape le BiGRU, c'est le contexte qui compte plus que l'architecture.
+    variant 0 (context_s = 0)    each 0.5 s window is classified on its own;
+    variant ctx (context_s > 0)  the mean of the features over ± context_s / 2 around the window is added:
+                                 some context, but fixed and without a recurrent network.
+If the ctx variant catches up with the BiGRU, context matters more than the architecture.
 
-Deux modèles :
-    solo        LogisticRegression binaire sur les fenêtres non ignorées (mask), comme la BCE du BiGRU ;
-    instrument  LogisticRegression multinomiale sur les fenêtres de solo, classes équilibrées.
-MERT : moyenne des 13 couches (le BiGRU apprend leur mélange, ici pas de paramètre en plus).
+Two models:
+    solo        binary LogisticRegression on the non-ignored windows (mask), like the BiGRU's BCE;
+    instrument  multinomial LogisticRegression on the solo windows, balanced classes.
+MERT: mean of the 13 layers (the BiGRU learns their mix; here no extra parameter).
 """
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from solodetection.inference.postprocess import moving_average
 
 
 def window_features(seq: Sequence, context_s: float = 0.0, window_s: float = 0.5) -> np.ndarray:
-    """(T, D) float32 : modalités de la séquence concaténées (+ moyenne glissante si context_s > 0)."""
+    """(T, D) float32: the sequence's modalities concatenated (+ moving average if context_s > 0)."""
     parts = []
     for m, x in seq.feats.items():
         x = np.asarray(x, np.float32)
@@ -50,7 +50,7 @@ class LogisticBaseline:
     window_s: float
 
     def predict(self, seq: Sequence) -> tuple[np.ndarray, np.ndarray]:
-        """p_solo (T,), p_inst (T, K) — même format que trainer.predict pour le BiGRU."""
+        """p_solo (T,), p_inst (T, K) — same format as trainer.predict for the BiGRU."""
         X = self.scaler.transform(window_features(seq, self.context_s, self.window_s))
         p_solo = self.solo.predict_proba(X)[:, 1]
         p_inst = np.full((len(X), self.n_instruments), 1.0 / self.n_instruments)
@@ -62,7 +62,7 @@ class LogisticBaseline:
 
 def fit_logistic(seqs: list[Sequence], n_instruments: int, context_s: float = 0.0, window_s: float = 0.5,
                  C: float = 0.01, max_iter: int = 300, seed: int = 42) -> LogisticBaseline:
-    """Apprend les deux régressions sur les séquences du TRAIN (statistiques de normalisation comprises)."""
+    """Fits both regressions on the TRAIN sequences (normalization statistics included)."""
     X = np.concatenate([window_features(s, context_s, window_s) for s in seqs])
     y = np.concatenate([s.y for s in seqs]).astype(int)
     mask = np.concatenate([s.mask for s in seqs])

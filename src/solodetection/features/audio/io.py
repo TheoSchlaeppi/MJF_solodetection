@@ -1,9 +1,8 @@
-"""Chargement audio commun à tous les extracteurs (MERT à 24 kHz, PANNs à 32 kHz, ...).
+"""Audio loading shared by all extractors (MERT at 24 kHz, PANNs at 32 kHz, ...).
 
-On décode avec ffmpeg quand il est installé : il lit les WAV aux en-têtes non
-standard (que libsndfile refuse : « Malformed 'fmt ' chunk ») et n'importe quel
-format caché derrière l'extension. Tous les fichiers passent ainsi par le même
-décodage et le même rééchantillonnage. Sans ffmpeg, on se rabat sur librosa.
+Decoding uses ffmpeg when it is installed: it reads WAV files with non-standard headers (which
+libsndfile rejects: "Malformed 'fmt ' chunk") and any format hidden behind the extension. All files
+thus go through the same decoding and resampling. Without ffmpeg, we fall back to librosa.
 """
 
 from __future__ import annotations
@@ -16,7 +15,7 @@ import numpy as np
 
 
 def load_audio_ffmpeg(path: str | Path, sr: int) -> np.ndarray:
-    """Décode en mono float32 à `sr` Hz via ffmpeg."""
+    """Decodes to mono float32 at `sr` Hz with ffmpeg."""
     cmd = [
         "ffmpeg", "-v", "error", "-nostdin",
         "-i", str(path),
@@ -45,7 +44,7 @@ def load_audio_librosa(path: str | Path, sr: int) -> np.ndarray:
 
 
 def load_audio(path: str | Path, sr: int) -> np.ndarray:
-    """Audio mono float32 à `sr` Hz (ffmpeg si disponible, sinon librosa)."""
+    """Mono float32 audio at `sr` Hz (ffmpeg if available, otherwise librosa)."""
     if shutil.which("ffmpeg"):
         return load_audio_ffmpeg(path, sr)
     return load_audio_librosa(path, sr)

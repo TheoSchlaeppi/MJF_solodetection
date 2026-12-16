@@ -1,6 +1,6 @@
-"""Tests de pose_tracking sur données synthétiques (aucune vraie vidéo, aucun modèle requis).
+"""Tests of pose_tracking on synthetic data (no real video, no model required).
 
-    python tests/test_pose_tracking.py      (ou pytest si installé)
+    python tests/test_pose_tracking.py      (or pytest if installed)
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ TMP = REPO_ROOT / "outputs" / "_test_pose_tracking"  # outputs/ n'est pas versio
 
 
 class _Fake:
-    """Imite juste ce qu'on lit dans un résultat Ultralytics."""
+    """Mimics just what is read from an Ultralytics result."""
     def __init__(self, **kw):
         self.__dict__.update(kw)
 
@@ -88,7 +88,7 @@ def test_concat_and_save_load_roundtrip():
 
 
 def test_tracker_configs_load_in_ultralytics():
-    """Nos configs MJF doivent être acceptées telles quelles par les trackers Ultralytics."""
+    """Our MJF configs must be accepted as is by the Ultralytics trackers."""
     import os
     os.environ.setdefault("YOLO_AUTOINSTALL", "False")
     from ultralytics.trackers.track import TRACKER_MAP

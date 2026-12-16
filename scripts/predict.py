@@ -1,14 +1,14 @@
-"""CLI : une vidéo de concert -> timecodes des solos + instrument du soliste.
+"""CLI: a concert video -> timecodes of the solos + instrument of the soloist.
 
-La vidéo peut être :
-  - un fichier .mp4 quelconque : ses features sont calculées (MERT, PANNs, YOLO-Pose + CLIP, quelques
-    minutes sur GPU) et gardées dans outputs/predict_cache/ ;
-  - le nom d'une vidéo du dataset : les features du cache partagé sont utilisées directement.
+The video can be:
+  - any .mp4 file: its features are computed (MERT, PANNs, YOLO-Pose + CLIP, a few minutes on GPU)
+    and kept in outputs/predict_cache/;
+  - the name of a dataset video: the features of the shared cache are used directly.
 
     .venv\\Scripts\\python.exe scripts/predict.py --run outputs/runs/bigru_mert_panns_video --video "C:\\...\\concert.mp4"
     .venv\\Scripts\\python.exe scripts/predict.py --run outputs/runs/bigru_mert_panns_video --video "Al Mouzon - Earth - ....mp4"
 
-Affiche un tableau et écrit outputs/predictions/<vidéo>.json et .csv.
+Prints a table and writes outputs/predictions/<video>.json and .csv.
 """
 
 from __future__ import annotations

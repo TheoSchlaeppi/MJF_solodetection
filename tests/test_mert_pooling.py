@@ -1,4 +1,4 @@
-"""Tests de l'agrégation MERT par fenêtre, sur données synthétiques (sans modèle ni dataset)."""
+"""Tests of the MERT per-window pooling, on synthetic data (no model, no dataset)."""
 
 import numpy as np
 
@@ -13,7 +13,7 @@ def test_n_windows():
 
 
 def test_chunks_with_context_match_single_pass():
-    """Découper en morceaux avec contexte doit donner les mêmes moyennes qu'un passage unique."""
+    """Cutting into chunks with context must give the same means as a single pass."""
     duration, window_s, L, D = 7.3, 0.5, 2, 3
     n_frames = int(duration * MERT_SR / MERT_HOP)
     times = (np.arange(n_frames) + 0.5) * MERT_HOP / MERT_SR

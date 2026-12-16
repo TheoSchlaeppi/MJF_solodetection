@@ -1,1 +1,1 @@
-"""Tests unitaires (sur données synthétiques, sans le dataset)."""
+"""Unit tests (on synthetic data, without the dataset)."""

@@ -1,17 +1,14 @@
-"""Embeddings MERT agrégés par fenêtre de 0,5 s.
+"""MERT embeddings pooled per 0.5 s window.
 
-MERT (m-a-p/MERT-v1-*) prend de l'audio mono à 24 kHz et produit une trame
-toutes les 320 échantillons (75 Hz) pour chaque couche cachée (13 couches pour
-le modèle 95M, 25 pour le 330M). Le modèle reste figé.
+MERT (m-a-p/MERT-v1-*) takes mono audio at 24 kHz and outputs one frame every 320 samples (75 Hz)
+for each hidden layer (13 layers for the 95M model, 25 for the 330M). The model stays frozen.
 
-Les enregistrements de concert sont longs : on les découpe en morceaux de
-`chunk_s` secondes, chacun entouré de `context_s` secondes de contexte de
-chaque côté pour éviter les effets de bord. On garde seulement les trames du
-centre, puis on fait la moyenne des trames par fenêtre de 0,5 s.
+Concert recordings are long: they are cut into chunks of `chunk_s` seconds, each surrounded by
+`context_s` seconds of context on both sides to avoid edge effects. Only the centre frames are kept,
+then frames are averaged per 0.5 s window.
 
-Sortie : tableau (n_windows, n_layers, dim). On garde toutes les couches par
-défaut pour choisir la meilleure plus tard (les couches intermédiaires sont
-souvent les plus utiles en MIR).
+Output: array (n_windows, n_layers, dim). All layers are kept by default so that the best one can be
+chosen later (intermediate layers are often the most useful in MIR).
 """
 
 from __future__ import annotations
@@ -52,10 +49,10 @@ def pool_frames_to_windows(
     counts: np.ndarray,
     window_s: float,
 ) -> None:
-    """Ajoute à `sums`/`counts` les trames dont le centre tombe dans [core_start_s, core_end_s).
+    """Adds to `sums`/`counts` the frames whose centre falls in [core_start_s, core_end_s).
 
-    frames : (T, L, D), frame_times : (T,) en secondes absolues.
-    sums : (n_windows, L, D), counts : (n_windows,). Modifiés en place.
+    frames: (T, L, D), frame_times: (T,) in absolute seconds.
+    sums: (n_windows, L, D), counts: (n_windows,). Modified in place.
     """
     keep = (frame_times >= core_start_s) & (frame_times < core_end_s)
     if not keep.any():
@@ -67,7 +64,7 @@ def pool_frames_to_windows(
 
 
 def finalize_windows(sums: np.ndarray, counts: np.ndarray) -> np.ndarray:
-    """Moyenne par fenêtre ; une fenêtre sans trame reprend la valeur de la précédente."""
+    """Mean per window; a window without frames takes the value of the previous one."""
     out = np.zeros_like(sums)
     filled = counts > 0
     out[filled] = sums[filled] / counts[filled][:, None, None]
@@ -98,7 +95,7 @@ class MertExtractor:
         return load_audio(path, self.sr)
 
     def _embed_segment(self, seg: np.ndarray) -> np.ndarray:
-        """(n_samples,) -> (T, L, D) avec les couches sélectionnées."""
+        """(n_samples,) -> (T, L, D) with the selected layers."""
         inputs = self.processor(seg, sampling_rate=self.sr, return_tensors="pt")
         inputs = {k: v.to(self.device) for k, v in inputs.items()}
         with self.torch.inference_mode():
@@ -109,7 +106,7 @@ class MertExtractor:
         return hs.permute(1, 0, 2).float().cpu().numpy()
 
     def extract(self, wav: np.ndarray) -> np.ndarray:
-        """Audio mono à self.sr -> (n_windows, n_layers, dim)."""
+        """Mono audio at self.sr -> (n_windows, n_layers, dim)."""
         cfg, sr = self.cfg, self.sr
         n = len(wav)
         n_win = n_windows(n / sr, cfg.window_s)

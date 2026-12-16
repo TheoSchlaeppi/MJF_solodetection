@@ -1,4 +1,4 @@
-"""Tests du BiGRU, du décodage en solos et des métriques (données synthétiques, CPU, quelques secondes)."""
+"""Tests of the BiGRU, the decoding into solos and the metrics (synthetic data, CPU, a few seconds)."""
 
 from __future__ import annotations
 
@@ -51,7 +51,7 @@ def test_window_instruments():
 
 # --- décodage ---------------------------------------------------------------------------------
 def probs_for(segments, T, K=len(FAMILIES), noise=0.0, seed=0):
-    """p_solo / p_inst parfaits (+ bruit) pour des segments [(début_fenêtre, fin_fenêtre, famille)]."""
+    """Perfect p_solo / p_inst (+ noise) for segments [(start_window, end_window, family)]."""
     rng = np.random.default_rng(seed)
     ps = np.full(T, 0.05)
     pi = np.full((T, K), 1.0 / K)
@@ -148,7 +148,7 @@ def make_model(mods=("mert", "panns", "video"), **kw):
 
 
 def fake_seq(T, seed, solo=(10, 30), fam=1) -> Sequence:
-    """Solo de la fenêtre solo[0] à solo[1] ; le signal est dans la 1re dimension de panns."""
+    """Solo from window solo[0] to solo[1]; the signal is in the 1st dimension of panns."""
     rng = np.random.default_rng(seed)
     feats = {"mert": rng.standard_normal((T, 3, DIMS["mert"])).astype(np.float16),
              "panns": rng.standard_normal((T, DIMS["panns"])).astype(np.float16),

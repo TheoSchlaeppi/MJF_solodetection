@@ -1,8 +1,8 @@
-"""Labels par fenêtre de 0,5 s (même grille que les features, voir features/windowing.py).
+"""Labels per 0.5 s window (same grid as the features, see features/windowing.py).
 
-- y[k] = 1 si le CENTRE de la fenêtre k est dans un solo, sinon 0.
-- mask[k] = False si ce centre est à moins de `ignore_margin_s` d'un début ou d'une fin de solo :
-  les timecodes annotés sont approximatifs (à ~1 s près), on ne pénalise pas le modèle là-dessus.
+- y[k] = 1 if the CENTRE of window k is inside a solo, else 0.
+- mask[k] = False if that centre is less than `ignore_margin_s` from a solo start or end:
+  annotated timecodes are approximate (to ~1 s), so the model is not penalized there.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from solodetection.data.annotations import Recording
 
 def window_labels(rec: Recording, n_windows: int, window_s: float = 0.5,
                   ignore_margin_s: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
-    """(y uint8 (n_windows,), mask bool (n_windows,)) pour un enregistrement."""
+    """(y uint8 (n_windows,), mask bool (n_windows,)) for one recording."""
     t = (np.arange(n_windows) + 0.5) * window_s
     y = np.zeros(n_windows, bool)
     mask = np.ones(n_windows, bool)
@@ -27,7 +27,7 @@ def window_labels(rec: Recording, n_windows: int, window_s: float = 0.5,
 
 
 def window_instruments(rec: Recording, n_windows: int, window_s: float = 0.5) -> np.ndarray:
-    """Famille de l'instrument soliste par fenêtre (indice dans FAMILIES), -1 hors solo."""
+    """Family of the solo instrument per window (index in FAMILIES), -1 outside solos."""
     from solodetection.data.instruments import family_index
 
     t = (np.arange(n_windows) + 0.5) * window_s

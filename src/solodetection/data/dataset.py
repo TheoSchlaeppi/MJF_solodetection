@@ -1,20 +1,19 @@
-"""Séquences de features par fenêtre de 0,5 s (audio + vidéo) + labels, prêtes pour le BiGRU.
+"""Feature sequences per 0.5 s window (audio + video) + labels, ready for the BiGRU.
 
-Une `Sequence` = une vidéo entière : un tableau par modalité, tous de même longueur T
-(l'audio et la vidéo peuvent différer d'une ou deux fenêtres en fin de vidéo : on coupe à la plus courte).
+A `Sequence` = one whole video: one array per modality, all of the same length T
+(audio and video may differ by one or two windows at the end of the video: we cut to the shortest).
 
-Modalités :
-    mert   (T, 13, 768)  float16  toutes les couches de MERT (le modèle apprend leur mélange)
-    panns  (T, 2048)     float16  embedding Cnn14
-    video  (T, 38)       float32  24 features brutes traitées par VideoFeatureProcessor (fit sur le train)
-    panns_ctx (T, 21)    float32  contraste au morceau + voix, depuis les probas PANNs (features/audio/context.py)
-    pos    (T, 4)        float32  position dans la vidéo (position_features) : calculée sur la vidéo ENTIÈRE,
-                                  donc juste aussi dans les extraits de 2 min de l'entraînement
+Modalities:
+    mert   (T, 13, 768)  float16  all MERT layers (the model learns their mix)
+    panns  (T, 2048)     float16  Cnn14 embedding
+    video  (T, 38)       float32  24 raw features processed by VideoFeatureProcessor (fit on train)
+    panns_ctx (T, 21)    float32  contrast to the song + voice, from the PANNs probabilities (features/audio/context.py)
+    pos    (T, 4)        float32  position in the video (position_features): computed on the WHOLE video,
+                                  so also correct in the 2 min training crops
 
-Option `song_norm` : MERT et PANNs sont centrés-réduits PAR VIDÉO (moyenne et écart-type sur toute la
-vidéo, par dimension). Il ne reste que ce qui change par rapport au reste du morceau, et les différences
-d'enregistrement entre concerts (1974 vs 2019) disparaissent. Aucune statistique du train : marche
-aussi pour une nouvelle vidéo, entière.
+Option `song_norm`: MERT and PANNs are standardized PER VIDEO (mean and std over the whole video, per
+dimension). Only what changes relative to the rest of the song remains, and recording differences between
+concerts (1974 vs 2019) disappear. No train statistics: also works for a new, whole video.
 """
 
 from __future__ import annotations
@@ -37,12 +36,12 @@ POS_SCALES_S = (30.0, 120.0)   # horizons de la modalité pos : les introduction
 
 
 def position_features(T: int, window_s: float = 0.5, scales_s=POS_SCALES_S) -> np.ndarray:
-    """(T, 2 × len(scales_s)) float32 : pour chaque horizon H, min(t, H) / H et min(durée - t, H) / H,
-    avec t le centre de la fenêtre. 0 = tout au bord de la vidéo, 1 = à plus de H secondes du bord.
+    """(T, 2 × len(scales_s)) float32: for each horizon H, min(t, H) / H and min(duration - t, H) / H,
+    with t the window centre. 0 = right at the edge of the video, 1 = more than H seconds from the edge.
 
-    Le BiGRU apprend sur des extraits de 2 min tirés au hasard : chaque extrait commence comme un début
-    de vidéo, il ne peut donc pas savoir seul qu'il est dans l'introduction (où les faux positifs
-    s'accumulent : 11 des 26 zones courtes supprimées commencent dans les 10 premières secondes)."""
+    The BiGRU trains on random 2 min crops: each crop starts like the beginning of a video, so on its own
+    it cannot know it is in the intro (where false positives pile up: 11 of the 26 removed short zones
+    start in the first 10 seconds)."""
     t = (np.arange(T) + 0.5) * window_s
     rest = T * window_s - t
     cols = []
@@ -52,7 +51,7 @@ def position_features(T: int, window_s: float = 0.5, scales_s=POS_SCALES_S) -> n
 
 
 def song_normalize(x: np.ndarray, eps: float = 1e-3) -> np.ndarray:
-    """Centre-réduit chaque dimension sur l'axe du temps (axe 0) ; garde le dtype d'entrée."""
+    """Standardizes each dimension along the time axis (axis 0); keeps the input dtype."""
     x32 = np.asarray(x, np.float32)
     mu, sd = x32.mean(axis=0, keepdims=True), x32.std(axis=0, keepdims=True)
     return ((x32 - mu) / (sd + eps)).astype(x.dtype)
@@ -75,7 +74,7 @@ class Sequence:
 
 def load_raw(feat_dir, video_name: str, modalities, video_input: str = "video_v2",
              window_s: float = 0.5) -> dict[str, np.ndarray]:
-    """Features en cache d'une vidéo, non traitées. `panns_probs` et `video_raw` servent à la baseline."""
+    """Cached features of one video, unprocessed. `panns_probs` and `video_raw` are used by the baseline."""
     out: dict[str, np.ndarray] = {}
     if "mert" in modalities:
         out["mert"] = load_features(feature_file(feat_dir, AUDIO_DIRS["mert"], video_name))[0]["emb"]
@@ -97,15 +96,15 @@ def video_feature_names(feat_dir, video_name: str, video_input: str = "video_v2"
 
 def fit_video_processor(raw: dict[str, dict], names_in: list[str], train_names: list[str],
                         window_s: float) -> VideoFeatureProcessor:
-    """Statistiques de traitement vidéo apprises sur les vidéos du TRAIN uniquement."""
+    """Video processing statistics learned on the TRAIN videos only."""
     return VideoFeatureProcessor(names_in, window_s=window_s).fit([raw[n]["video_raw"] for n in train_names])
 
 
 def make_sequence(name: str, raw: dict[str, np.ndarray], modalities, processor: VideoFeatureProcessor | None,
                   rec: Recording | None = None, window_s: float = 0.5, margin_s: float = 1.0,
                   song_norm: bool = False) -> Sequence:
-    """Assemble les modalités demandées (coupées à la même longueur) + labels si `rec` est donné.
-    song_norm : MERT et PANNs centrés-réduits sur la vidéo (voir en tête du module)."""
+    """Assembles the requested modalities (cut to the same length) + labels if `rec` is given.
+    song_norm: MERT and PANNs standardized over the video (see the module docstring)."""
     feats: dict[str, np.ndarray] = {}
     for m in modalities:
         if m == "pos":
@@ -132,7 +131,7 @@ def make_sequence(name: str, raw: dict[str, np.ndarray], modalities, processor: 
 
 
 def gt_segments(rec: Recording) -> list[tuple[float, float, int]]:
-    """Solos annotés : (début s, fin s, indice de famille), triés."""
+    """Annotated solos: (start s, end s, family index), sorted."""
     from solodetection.data.instruments import family_index
 
     return sorted((s.start_s, s.end_s, family_index(s.instrument)) for s in rec.solos)
@@ -140,14 +139,13 @@ def gt_segments(rec: Recording) -> list[tuple[float, float, int]]:
 
 def sample_batch(seqs: list[Sequence], batch_size: int, crop: int, rng: np.random.Generator,
                  start_p: float = 0.0) -> dict:
-    """Extraits aléatoires de `crop` fenêtres (vidéo tirée au prorata de sa durée), complétés par du padding.
+    """Random crops of `crop` windows (video drawn in proportion to its duration), completed with padding.
 
-    start_p : proportion des extraits qui commencent au début de la vidéo. Tirés uniformément, les extraits
-    couvrent rarement les premières secondes (une fenêtre à t = 5 s n'est vue que si l'extrait commence entre
-    0 et 5 s) : le modèle voit alors trop peu d'intros pour apprendre que ce ne sont pas des solos.
-    0 = comme avant (mêmes tirages aléatoires).
+    start_p: share of crops that start at the beginning of the video. Drawn uniformly, crops rarely cover
+    the first seconds (a window at t = 5 s is only seen if the crop starts between 0 and 5 s): the model then
+    sees too few intros to learn that they are not solos. 0 = as before (same random draws).
 
-    Renvoie des tableaux numpy : feats[m] (B, L, ...), y, mask, inst (B, L), lengths (B,).
+    Returns numpy arrays: feats[m] (B, L, ...), y, mask, inst (B, L), lengths (B,).
     """
     lens = np.array([len(s) for s in seqs], dtype=np.float64)
     idx = rng.choice(len(seqs), size=batch_size, p=lens / lens.sum())
@@ -161,7 +159,7 @@ def sample_batch(seqs: list[Sequence], batch_size: int, crop: int, rng: np.rando
 
 
 def full_batch(seq: Sequence) -> dict:
-    """Une vidéo entière (batch de taille 1), pour la validation et la prédiction."""
+    """One whole video (batch of size 1), for validation and prediction."""
     return _pad([(seq, 0, len(seq))])
 
 

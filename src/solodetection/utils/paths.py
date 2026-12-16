@@ -1,14 +1,13 @@
-"""Résolution des chemins : le dataset vit HORS du repo.
+"""Path resolution: the dataset lives OUTSIDE the repo.
 
-Ordre de recherche de la racine des données :
-  1. variable d'environnement MJF_DATA_ROOT ;
-  2. ligne MJF_DATA_ROOT=... dans le fichier .env à la racine du repo ;
-  3. dossier par défaut C:\\MJF_DATA_ROOT, s'il existe ;
-  4. sinon, erreur.
+Search order for the data root:
+  1. environment variable MJF_DATA_ROOT;
+  2. line MJF_DATA_ROOT=... in the .env file at the repo root;
+  3. default folder C:\\MJF_DATA_ROOT, if it exists;
+  4. otherwise, error.
 
-Exception : le cache de FEATURES peut être copié dans le repo, en data/features/ (data/ est
-ignoré par git). S'il existe, features_root() l'utilise en priorité. Les vidéos et l'audio
-bruts, eux, restent obligatoirement hors du repo.
+Exception: the FEATURES cache can be copied into the repo, in data/features/ (data/ is ignored by git).
+If it exists, features_root() uses it first. Raw videos and audio must stay outside the repo.
 """
 
 import os
@@ -20,7 +19,7 @@ REPO_FEATURES_DIR = REPO_ROOT / "data" / "features"  # copie locale du cache (da
 
 
 def _read_dotenv(key: str) -> str | None:
-    """Lit `key` dans le .env du repo (format KEY=valeur), sans dépendance externe."""
+    """Reads `key` from the repo's .env (KEY=value format), without external dependency."""
     env_file = REPO_ROOT / ".env"
     if not env_file.is_file():
         return None
@@ -39,7 +38,7 @@ os.environ.setdefault("HF_HOME", str(REPO_ROOT / ".cache" / "huggingface"))
 
 
 def data_root() -> Path:
-    """Racine du dataset (voir l'ordre de recherche dans la docstring du module)."""
+    """Root of the dataset (see the search order in the module docstring)."""
     value = os.environ.get("MJF_DATA_ROOT") or _read_dotenv("MJF_DATA_ROOT")
     if value:
         root = Path(value).expanduser().resolve()
@@ -59,10 +58,10 @@ def data_root() -> Path:
 
 
 def features_root(features_dir: str = "features") -> Path:
-    """Dossier du cache de features.
+    """Folder of the features cache.
 
-    = data/features/ dans le repo s'il existe (copie locale, ignorée par git),
-    sinon $MJF_DATA_ROOT/<features_dir> (features_dir vient de configs/default.yaml).
+    = data/features/ in the repo if it exists (local copy, ignored by git),
+    otherwise $MJF_DATA_ROOT/<features_dir> (features_dir comes from configs/default.yaml).
     """
     if REPO_FEATURES_DIR.is_dir():
         return REPO_FEATURES_DIR
@@ -70,10 +69,10 @@ def features_root(features_dir: str = "features") -> Path:
 
 
 def repo_path(relative: str) -> Path:
-    """Chemin d'un fichier versionné du repo (ex. configs/default.yaml)."""
+    """Path of a versioned file of the repo (e.g. configs/default.yaml)."""
     return REPO_ROOT / relative
 
 
 def feature_file(features_dir: Path, extractor: str, media_filename: str) -> Path:
-    """Fichier .npz des features d'un enregistrement, ex. features/mert/MERT-v1-95M/<nom de la vidéo>.npz."""
+    """Feature .npz file of a recording, e.g. features/mert/MERT-v1-95M/<video name>.npz."""
     return features_dir / extractor / (Path(media_filename).stem + ".npz")

@@ -1,13 +1,13 @@
-"""Classifieurs séquentiels légers : BiGRU (défaut) ou TCN.
+"""Lightweight sequence classifiers: BiGRU (default) or TCN.
 
-Les deux sont bidirectionnels : pour décider si l'instant t est un solo, le modèle voit le passé ET le futur
-(utile car le réalisateur coupe souvent vers le soliste avec 1 à 3 s de retard).
+Both are bidirectional: to decide whether time t is a solo, the model sees the past AND the future
+(useful because the director often cuts to the soloist 1 to 3 s late).
 
-TCN (`model.temporal: tcn`) : pile de convolutions 1D centrées et dilatées (1, 2, 4, ... par défaut jusqu'à 32),
-chacune dans un bloc résiduel (LayerNorm -> convolution -> GELU -> dropout, + entrée). Avec un noyau de 3 et
-les dilatations 1 à 32, chaque fenêtre voit 127 fenêtres, soit ±31,5 s autour d'elle. Pourquoi l'essayer :
-c'est le modèle courant en détection d'événements sonores, il s'entraîne de façon plus stable qu'un GRU
-(pas de récurrence), et la portée de son contexte est fixée d'avance au lieu d'être apprise.
+TCN (`model.temporal: tcn`): a stack of centred, dilated 1D convolutions (1, 2, 4, ... up to 32 by default),
+each in a residual block (LayerNorm -> convolution -> GELU -> dropout, + input). With a kernel of 3 and
+dilations 1 to 32, each window sees 127 windows, i.e. ±31.5 s around it. Why try it: it is the usual model
+in sound event detection, it trains more stably than a GRU (no recurrence), and the reach of its context
+is fixed in advance instead of being learned.
 """
 
 from __future__ import annotations
@@ -28,7 +28,7 @@ class BiGRU(nn.Module):
         self.out_dim = 2 * hidden
 
     def forward(self, x: torch.Tensor, lengths: torch.Tensor) -> torch.Tensor:
-        """x (B, T, D), lengths (B,) -> (B, T, 2*hidden). Le padding n'influence pas le sens arrière."""
+        """x (B, T, D), lengths (B,) -> (B, T, 2*hidden). Padding does not affect the backward direction."""
         T = x.shape[1]
         packed = pack_padded_sequence(x, lengths.cpu(), batch_first=True, enforce_sorted=False)
         out, _ = self.gru(packed)
@@ -50,11 +50,11 @@ class _TCNBlock(nn.Module):
 
 
 class TCN(nn.Module):
-    """Convolutions temporelles dilatées, centrées (non causales). x (B, T, D) -> (B, T, channels).
+    """Dilated, centred (non-causal) temporal convolutions. x (B, T, D) -> (B, T, channels).
 
-    Le padding (après `lengths`) est remis à zéro avant chaque bloc : une fenêtre valide en fin de séquence
-    voit des zéros au-delà, exactement comme en fin de vidéo entière. Un extrait paddé dans un batch donne
-    donc le même résultat que seul.
+    Padding (after `lengths`) is reset to zero before each block: a valid window at the end of a sequence
+    sees zeros beyond it, exactly as at the end of a whole video. A padded crop in a batch therefore gives
+    the same result as on its own.
     """
 
     def __init__(self, in_dim: int, channels: int = 96, kernel: int = 3, dilations=(1, 2, 4, 8, 16, 32),

@@ -1,8 +1,8 @@
-"""CLI : rechoisir les paramètres de décodage d'un run SANS réentraîner.
+"""CLI: re-choose the decoding parameters of a run WITHOUT retraining.
 
-Relit les probabilités hors-fold enregistrées par train.py (<run>/fold*/val_preds.npz), refait la
-recherche sur grille (grille de inference/postprocess.py, ou postprocess.grid du config) et réécrit
-<run>/decode_params.json et <run>/cv_report.json. Les anciens fichiers sont gardés en *.old.json.
+Reads the out-of-fold probabilities saved by train.py (<run>/fold*/val_preds.npz), redoes the grid
+search (grid of inference/postprocess.py, or postprocess.grid in the config) and rewrites
+<run>/decode_params.json and <run>/cv_report.json. The old files are kept as *.old.json.
 
     .venv\\Scripts\\python.exe scripts/retune.py --run outputs/runs/bigru_mert_panns_video
 """

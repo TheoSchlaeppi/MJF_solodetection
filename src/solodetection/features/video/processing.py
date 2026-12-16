@@ -1,18 +1,18 @@
-"""Traitement des 24 features vidéo brutes avant le modèle.
+"""Processing of the 24 raw video features before the model.
 
-Les statistiques (seuils, moyennes, écarts-types) sont apprises sur le TRAIN uniquement (`fit`),
-puis appliquées telles quelles à la validation et au test (`transform`) : aucune fuite.
+Statistics (thresholds, means, stds) are learned on TRAIN only (`fit`), then applied as is to
+validation and test (`transform`): no leak.
 
-Étapes, dans l'ordre :
-  1. retirer les features sans signal (zoom_rate, main_id_stable : AUC 0,50 partout) ;
-  2. valeurs manquantes : vitesses inconnues quand motion_valid = 0 (« pas d'info » ≠ « immobile ») ;
-  3. vitesses : coupure au 99e percentile du train puis log(1 + x) ; comptages : log(1 + x) ;
-  4. contexte : moyennes glissantes centrées sur 4 s et 16 s des 8 features les plus utiles
-     (un solo dure ~1 min : la tendance compte plus que l'instant) ;
-  5. normalisation : moyenne 0, écart-type 1 (stats du train) ; une valeur manquante devient 0,
-     c'est-à-dire la moyenne du train. Les features binaires (cut_in_window) restent 0/1.
+Steps, in order:
+  1. drop the features without signal (zoom_rate, main_id_stable: AUC 0.50 everywhere);
+  2. missing values: unknown speeds when motion_valid = 0 ("no info" ≠ "still");
+  3. speeds: clipped at the train 99th percentile then log(1 + x); counts: log(1 + x);
+  4. context: centred moving averages over 4 s and 16 s of the 8 most useful features
+     (a solo lasts ~1 min: the trend matters more than the instant);
+  5. normalization: mean 0, std 1 (train stats); a missing value becomes 0, i.e. the train mean.
+     Binary features (cut_in_window) stay 0/1.
 
-24 features brutes -> 22 de base + 8 x 2 de contexte = 38 colonnes.
+24 raw features -> 22 base + 8 x 2 context = 38 columns.
 """
 
 from __future__ import annotations
@@ -32,9 +32,9 @@ CLIP_PERCENTILE = 99.0
 
 
 def rolling_nanmean(x: np.ndarray, size: int) -> np.ndarray:
-    """Moyenne glissante centrée sur `size` lignes (axe 0), en ignorant les NaN.
+    """Centred moving average over `size` rows (axis 0), ignoring NaNs.
 
-    Aux bords, la fenêtre est tronquée. NaN si toutes les valeurs de la fenêtre sont NaN.
+    At the edges the window is truncated. NaN if all values in the window are NaN.
     """
     x = np.asarray(x, dtype=np.float64)
     if size <= 1:
@@ -51,7 +51,7 @@ def rolling_nanmean(x: np.ndarray, size: int) -> np.ndarray:
 
 
 class VideoFeatureProcessor:
-    """fit(vidéos du train) puis transform(une vidéo) -> (fenêtres, 38) prêt pour le modèle."""
+    """fit(train videos) then transform(one video) -> (windows, 38), ready for the model."""
 
     def __init__(self, names: list[str], window_s: float = 0.5,
                  drop=DROP, context=CONTEXT, context_s=CONTEXT_S):
@@ -70,7 +70,7 @@ class VideoFeatureProcessor:
 
     # --- étapes -----------------------------------------------------------------------
     def _base(self, X: np.ndarray) -> np.ndarray:
-        """Étapes 1 à 3 : (T, 24) brut -> (T, 22) avec NaN pour les valeurs manquantes."""
+        """Steps 1 to 3: raw (T, 24) -> (T, 22) with NaN for missing values."""
         X = np.asarray(X, dtype=np.float64).copy()
         col = {n: j for j, n in enumerate(self.names_in)}
         if "motion_valid" in col:
@@ -87,7 +87,7 @@ class VideoFeatureProcessor:
         return X[:, [col[n] for n in self.base_names]]
 
     def _features(self, X: np.ndarray) -> np.ndarray:
-        """Étapes 1 à 4 : (T, 24) brut -> (T, 38), pas encore normalisé."""
+        """Steps 1 to 4: raw (T, 24) -> (T, 38), not normalized yet."""
         B = self._base(X)
         ctx_idx = [self.base_names.index(c) for c in self.context]
         parts = [B] + [rolling_nanmean(B[:, ctx_idx], max(1, round(s / self.window_s)))
@@ -96,7 +96,7 @@ class VideoFeatureProcessor:
 
     # --- API ------------------------------------------------------------------------------
     def fit(self, Xs: list[np.ndarray]) -> "VideoFeatureProcessor":
-        """Apprend les seuils et la normalisation sur les vidéos du TRAIN uniquement."""
+        """Learns the thresholds and the normalization on the TRAIN videos only."""
         raw = np.concatenate([np.asarray(X, dtype=np.float64) for X in Xs], axis=0)
         col = {n: j for j, n in enumerate(self.names_in)}
         valid = raw[:, col["motion_valid"]] > 0 if "motion_valid" in col else np.ones(len(raw), bool)
@@ -120,7 +120,7 @@ class VideoFeatureProcessor:
         return np.nan_to_num(Z, nan=0.0).astype(np.float32)
 
     def state(self) -> dict:
-        """Paramètres appris, sérialisables en JSON (pour les sauvegarder avec les données)."""
+        """Learned parameters, JSON-serializable (to save them with the data)."""
         return {
             "names_in": self.names_in, "names_out": self.names_out, "window_s": self.window_s,
             "drop": self.drop, "context": self.context, "context_s": self.context_s,

@@ -1,4 +1,4 @@
-"""Projection de chaque modalité vers une représentation de faible dimension."""
+"""Projection of each modality to a low-dimensional representation."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from torch.nn import functional as F
 
 
 class LayerMix(nn.Module):
-    """Moyenne pondérée apprise des couches de MERT : (B, T, L, D) -> (B, T, D).
+    """Learned weighted mean of the MERT layers: (B, T, L, D) -> (B, T, D).
 
-    Chaque couche est d'abord normalisée (échelles très différentes d'une couche à l'autre) ;
-    les poids (softmax) montrent après l'entraînement quelles couches servent.
+    Each layer is normalized first (scales differ a lot from one layer to another);
+    after training, the weights (softmax) show which layers are used.
     """
 
     def __init__(self, n_layers: int, dim: int):
@@ -28,10 +28,10 @@ class LayerMix(nn.Module):
 
 
 class Projection(nn.Module):
-    """LayerNorm -> Dropout -> Linear -> GELU : chaque modalité ramenée à `out_dim` valeurs.
+    """LayerNorm -> Dropout -> Linear -> GELU: each modality brought down to `out_dim` values.
 
-    `norm=False` : pas de LayerNorm, pour un petit vecteur déjà à la bonne échelle (z-scores, probabilités),
-    où normaliser chaque fenêtre effacerait son niveau absolu.
+    `norm=False`: no LayerNorm, for a small vector already at the right scale (z-scores, probabilities),
+    where normalizing each window would erase its absolute level.
     """
 
     def __init__(self, in_dim: int, out_dim: int, dropout: float = 0.2, norm: bool = True):

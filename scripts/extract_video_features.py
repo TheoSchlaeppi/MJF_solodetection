@@ -1,19 +1,19 @@
-"""CLI : extraction des features vidéo (pose, cadrage, cinématique, instruments) vers le cache.
+"""CLI: extraction of video features (pose, framing, kinematics, instruments) into the cache.
 
-Pour chaque vidéo :
-  1. YOLO-Pose + tracker (+ cuts, + CLIP si --instruments)
-       -> $MJF_DATA_ROOT/features/pose/<vidéo>.npz     (squelettes bruts, long à calculer)
-  2. vecteur de 24 features toutes les 0,5 s
-       -> $MJF_DATA_ROOT/features/video/<vidéo>.npz    (X : fenêtres x 24, rapide)
+For each video:
+  1. YOLO-Pose + tracker (+ cuts, + CLIP if --instruments)
+       -> $MJF_DATA_ROOT/features/pose/<video>.npz     (raw skeletons, slow to compute)
+  2. vector of 24 features every 0.5 s
+       -> $MJF_DATA_ROOT/features/video/<video>.npz    (X: windows x 24, fast)
 
-Exemples (depuis la racine du repo) :
-    .\\.venv\\python.exe scripts/extract_video_features.py --limit 1                 # tester sur 1 vidéo
-    .\\.venv\\python.exe scripts/extract_video_features.py --instruments             # toutes, avec CLIP
-    .\\.venv\\python.exe scripts/extract_video_features.py --features-only           # recalculer les 24
-                                                                                    # features sans relancer YOLO
+Examples (from the repo root):
+    .\\.venv\\python.exe scripts/extract_video_features.py --limit 1                 # try on 1 video
+    .\\.venv\\python.exe scripts/extract_video_features.py --instruments             # all, with CLIP
+    .\\.venv\\python.exe scripts/extract_video_features.py --features-only           # recompute the 24
+                                                                                    # features without rerunning YOLO
 
-Reprise automatique : une vidéo déjà traitée est sautée. --overwrite pour tout refaire.
-Sans --instruments, les 7 colonnes d'instruments valent 0.
+Automatic resume: a video already processed is skipped. --overwrite to redo everything.
+Without --instruments, the 7 instrument columns are 0.
 """
 
 from __future__ import annotations
@@ -44,7 +44,7 @@ from solodetection.utils.paths import data_root, feature_file, features_root, re
 
 
 def list_videos(csv_path: Path) -> dict[str, str]:
-    """{nom de fichier vidéo: recording_key}, vidéos uniques dans l'ordre du CSV."""
+    """{video file name: recording_key}, unique videos in CSV order."""
     with open(csv_path, encoding="utf-8-sig", newline="") as f:
         return {row["video_filename"]: row["recording_key"] for row in csv.DictReader(f)}
 

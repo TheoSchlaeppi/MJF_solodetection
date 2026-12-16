@@ -1,15 +1,15 @@
-"""Vecteur de features vidéo par fenêtre de 0,5 s, à partir des squelettes suivis.
+"""Video feature vector per 0.5 s window, from the tracked skeletons.
 
-Entrée : le dictionnaire produit par pose_tracking.track_video (fichier features/pose/*.npz).
-Sortie : X de forme (nombre de fenêtres, 24), une ligne toutes les 0,5 s, + les noms des colonnes.
+Input: the dictionary produced by pose_tracking.track_video (file features/pose/*.npz).
+Output: X of shape (number of windows, 24), one row every 0.5 s, + the column names.
 
-Pas de normalisation ici : les valeurs sont brutes (fractions, vitesses en largeurs
-d'épaules par seconde, secondes...). Une valeur absente (personne à l'écran, pas de vitesse
-calculable...) vaut 0 ; person_present / motion_valid disent au modèle quand c'est le cas.
+No normalization here: values are raw (fractions, speeds in shoulder widths per second, seconds...).
+A missing value (nobody on screen, no computable speed...) is 0; person_present / motion_valid tell the
+model when that is the case.
 
-Calcul en deux temps :
-  1. une valeur par image analysée (~10 par seconde) ;
-  2. une valeur par fenêtre de 0,5 s = moyenne des images de la fenêtre (max pour les cuts).
+Computed in two steps:
+  1. one value per analysed frame (~10 per second);
+  2. one value per 0.5 s window = mean of the frames in the window (max for cuts).
 """
 
 from __future__ import annotations
@@ -61,12 +61,12 @@ def video_duration_s(tracks: dict) -> float:
 
 
 def n_windows(tracks: dict, window_s: float = 0.5) -> int:
-    """Même grille que l'audio (features/windowing.py) : la fenêtre k couvre [k*w, (k+1)*w)."""
+    """Same grid as the audio (features/windowing.py): window k covers [k*w, (k+1)*w)."""
     return windowing.n_windows(video_duration_s(tracks), window_s)
 
 
 def _window_mean(values: np.ndarray, win: np.ndarray, T: int) -> np.ndarray:
-    """Moyenne par fenêtre en ignorant les NaN ; 0 si la fenêtre n'a aucune valeur."""
+    """Mean per window ignoring NaNs; 0 if the window has no value."""
     ok = ~np.isnan(values)
     s = np.bincount(win[ok], weights=values[ok], minlength=T)
     n = np.bincount(win[ok], minlength=T)
@@ -81,7 +81,7 @@ def _window_max(values: np.ndarray, win: np.ndarray, T: int) -> np.ndarray:
 
 
 def compute_video_features(tracks: dict, window_s: float = 0.5) -> tuple[np.ndarray, list[str]]:
-    """Squelettes suivis -> (X (T, 24) float32, noms des colonnes)."""
+    """Tracked skeletons -> (X (T, 24) float32, column names)."""
     fps = float(tracks["src_fps"])
     frames = tracks["frames_analyzed"].astype(np.int64)
     F = len(frames)
@@ -192,7 +192,7 @@ def compute_video_features(tracks: dict, window_s: float = 0.5) -> tuple[np.ndar
 
 
 def video_metadata(tracks: dict, names: list[str], window_s: float) -> dict:
-    """Métadonnées JSON enregistrées avec X (même convention que les extracteurs audio)."""
+    """JSON metadata saved with X (same convention as the audio extractors)."""
     return {
         "extractor": "video",
         "feature_names": list(names),

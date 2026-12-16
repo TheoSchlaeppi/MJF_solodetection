@@ -1,25 +1,25 @@
-"""CLI : diagnostic complet des erreurs d'un run (semi-HMM, réglages choisis fold par fold).
+"""CLI: full error diagnosis of a run (semi-HMM, settings chosen fold by fold).
 
-Relit <run>/fold*/val_preds.npz et <run>/semihmm_report.json (lancer eval_semihmm.py avant), puis :
+Reads <run>/fold*/val_preds.npz and <run>/semihmm_report.json (run eval_semihmm.py first), then:
 
-1. Chaque solo ANNOTÉ reçoit UNE cause, dans cet ordre :
-   trouvé            apparié (IoU >= 0,5) avec le bon instrument
-   mauvais instr.    apparié, mais mauvais instrument
-   fusionné          une prédiction couvre >= 50 % de lui ET d'un autre solo annoté
-   mal découpé       touché par une prédiction, mais IoU < 0,5
-   pas détecté       aucune prédiction ne le touche ; selon ce que le réseau voit (fenêtres p(solo) >= 0,5) :
-     - entendu (>= 50 % des fenêtres)   -> le DÉCODAGE l'a supprimé
-     - à moitié (20-50 %)
-     - pas entendu (< 20 %)              -> le MODÈLE ne l'entend pas
-   Puis par durée et par famille d'instrument.
-2. Chaque solo PRÉDIT non apparié (fausse alarme) : au début (règle intro/solo), touche un solo annoté (déborde,
-   mal découpé), ou isolé ; avec sa durée et sa confiance.
-3. Sensibilité du décodage : mêmes réglages, pénalité par solo (solo_cost) changée. Diagnostic seulement (pas fold par
-   fold) : dit si le décodage peut récupérer les solos courts, et à quel prix en fausses alarmes.
+1. Each ANNOTATED solo gets ONE cause, in this order:
+   found             matched (IoU >= 0.5) with the right instrument
+   wrong instr.      matched, but wrong instrument
+   fused             one prediction covers >= 50 % of it AND of another annotated solo
+   badly cut         touched by a prediction, but IoU < 0.5
+   not detected      no prediction touches it; depending on what the network sees (windows p(solo) >= 0.5):
+     - heard (>= 50 % of the windows)   -> the DECODING removed it
+     - half (20-50 %)
+     - not heard (< 20 %)               -> the MODEL does not hear it
+   Then by duration and by instrument family.
+2. Each unmatched PREDICTED solo (false alarm): at the start (intro/solo rule), touches an annotated solo
+   (overflow, badly cut), or isolated; with its duration and confidence.
+3. Decoding sensitivity: same settings, per-solo penalty (solo_cost) changed. Diagnosis only (not fold by
+   fold): tells whether decoding could recover the short solos, and at what cost in false alarms.
 
     .venv\\Scripts\\python.exe scripts/diagnose_errors.py --run outputs/runs/bigru_mert_panns_video
 
-Écrit <run>/diagnostic.json.
+Writes <run>/diagnostic.json.
 """
 
 from __future__ import annotations

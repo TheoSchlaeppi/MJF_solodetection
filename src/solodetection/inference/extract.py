@@ -1,8 +1,8 @@
-"""Features d'une NOUVELLE vidéo (hors dataset), avec les mêmes extracteurs et réglages que le dataset.
+"""Features of a NEW video (outside the dataset), with the same extractors and settings as the dataset.
 
-Rangées dans `cache_dir` avec la même convention que le cache partagé
-(`<cache_dir>/<extracteur>/<nom de la vidéo>.npz`) : une vidéo déjà traitée n'est pas recalculée.
-Durées indicatives sur GPU pour 7 min de musique : MERT ~20 s, PANNs ~2 s, vidéo ~1 min 20.
+Stored in `cache_dir` with the same convention as the shared cache
+(`<cache_dir>/<extractor>/<video name>.npz`): a video already processed is not recomputed.
+Indicative GPU durations for 7 min of music: MERT ~20 s, PANNs ~2 s, video ~1 min 20.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from solodetection.utils.paths import feature_file, repo_path
 
 def extract_new_video(video_path: Path, cache_dir: Path, cfg: dict, device: str = "cuda",
                       modalities=("mert", "panns", "video"), video_input: str = "video_v2", log=print) -> None:
-    """Calcule les features manquantes de `video_path` dans `cache_dir`."""
+    """Computes the missing features of `video_path` in `cache_dir`."""
     name = video_path.name
     window_s = float(cfg["data"]["window_s"])
     torch_device = None if device == "cuda" else device

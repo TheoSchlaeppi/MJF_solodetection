@@ -1,4 +1,4 @@
-"""Chargement audio via ffmpeg, y compris des fichiers que libsndfile refuse."""
+"""Audio loading with ffmpeg, including files that libsndfile rejects."""
 
 import shutil
 import subprocess
@@ -21,7 +21,7 @@ def _make(path, codec_args, seconds=3, rate=44100, channels=2):
 
 
 def test_aac_disguised_as_wav(tmp_path):
-    """Un fichier AAC/MP4 nommé .mp4.wav : libsndfile échoue, ffmpeg le décode."""
+    """An AAC/MP4 file named .mp4.wav: libsndfile fails, ffmpeg decodes it."""
     import soundfile as sf
 
     path = tmp_path / "concert.mp4.wav"
@@ -49,7 +49,7 @@ def test_unreadable_file_raises(tmp_path):
 
 
 def test_decoding_errors_are_not_silent(tmp_path):
-    """Un fichier AAC dont le flux est corrompu : ffmpeg sort parfois avec 0, on doit quand même échouer."""
+    """An AAC file with a corrupted stream: ffmpeg sometimes exits with 0, we must still fail."""
     path = tmp_path / "corrupt.aac"
     _make(path, ["-c:a", "aac", "-f", "adts"], seconds=3)
     data = bytearray(path.read_bytes())
@@ -62,7 +62,7 @@ def test_decoding_errors_are_not_silent(tmp_path):
 
 
 def test_audio_track_of_a_video(tmp_path):
-    """L'audio est lu directement dans une vidéo .mp4 (piste vidéo ignorée)."""
+    """Audio is read directly from an .mp4 video (video track ignored)."""
     path = tmp_path / "concert.mp4"
     subprocess.run(
         ["ffmpeg", "-v", "error", "-nostdin", "-y",

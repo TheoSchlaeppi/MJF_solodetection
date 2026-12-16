@@ -1,12 +1,12 @@
-"""Baseline instrument SANS entraînement, pour comparer à la tête apprise du BiGRU.
+"""Instrument baseline WITHOUT training, to compare with the BiGRU's learned head.
 
-Audio : probabilités AudioSet de PANNs, regroupées par famille (max sur les classes de la famille).
-Vidéo : probabilités CLIP de la personne principale (`inst_*` des 24 features brutes).
+Audio: PANNs AudioSet probabilities, grouped by family (max over the family's classes).
+Video: CLIP probabilities of the main person (`inst_*` among the 24 raw features).
 
-PANNs entend tout le groupe : un piano qui accompagne garde une forte probabilité pendant le solo de
-sax. On compare donc chaque famille à SON niveau habituel dans le morceau : score = (moyenne sur le
-segment − moyenne sur le morceau) / écart-type sur le morceau. Ce qui « monte » pendant le segment
-est le soliste. Les scores audio et vidéo (quand la vidéo connaît la famille) sont additionnés.
+PANNs hears the whole band: an accompanying piano keeps a high probability during a sax solo.
+So each family is compared with ITS usual level in the song: score = (mean over the segment
+− mean over the song) / std over the song. What "rises" during the segment is the soloist.
+Audio and video scores (when the video knows the family) are added.
 """
 
 from __future__ import annotations
@@ -30,7 +30,7 @@ AUDIOSET_CLASSES = {
 
 
 def audio_family_probs(probs: np.ndarray, labels: list[str]) -> np.ndarray:
-    """(T, 527) probabilités AudioSet -> (T, 7) une valeur par famille (max sur ses classes)."""
+    """(T, 527) AudioSet probabilities -> (T, 7), one value per family (max over its classes)."""
     idx = {l: i for i, l in enumerate(labels)}
     out = np.zeros((len(probs), len(FAMILIES)), np.float64)
     for k, fam in enumerate(FAMILIES):
@@ -41,7 +41,7 @@ def audio_family_probs(probs: np.ndarray, labels: list[str]) -> np.ndarray:
 
 
 def video_family_probs(video_raw: np.ndarray, names: list[str]) -> np.ndarray:
-    """(T, 24) features vidéo brutes -> (T, 7), NaN pour les familles que CLIP ne couvre pas (« autre »)."""
+    """(T, 24) raw video features -> (T, 7), NaN for the families CLIP does not cover ("other")."""
     out = np.full((len(video_raw), len(FAMILIES)), np.nan)
     for k, fam in enumerate(FAMILIES):
         col = f"inst_{fam}"
@@ -51,7 +51,7 @@ def video_family_probs(video_raw: np.ndarray, names: list[str]) -> np.ndarray:
 
 
 def _relative(fam: np.ndarray, sl: slice) -> np.ndarray:
-    """(moyenne segment − moyenne morceau) / écart-type morceau, par famille (NaN ignorés)."""
+    """(segment mean − song mean) / song std, per family (NaNs ignored)."""
     with np.errstate(invalid="ignore"), warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)  # « Mean of empty slice » : famille absente
         mu, sd = np.nanmean(fam, axis=0), np.nanstd(fam, axis=0)
@@ -60,7 +60,7 @@ def _relative(fam: np.ndarray, sl: slice) -> np.ndarray:
 
 
 def zero_shot_family(audio_fam: np.ndarray | None, video_fam: np.ndarray | None, sl: slice) -> int:
-    """Famille prédite pour le segment `sl` (indices de fenêtres)."""
+    """Predicted family for the segment `sl` (window indices)."""
     score = np.zeros(len(FAMILIES))
     if audio_fam is not None:
         score += np.nan_to_num(_relative(audio_fam, sl))

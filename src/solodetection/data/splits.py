@@ -1,17 +1,15 @@
-"""Découpage train/val/test à partir des colonnes `split` et `fold` du CSV.
+"""Train/val/test split from the `split` and `fold` columns of the CSV.
 
-Le découpage lui-même (stratifié par période, groupé par concert) est calculé
-une fois par scripts/make_splits.ps1 et stocké dans solos_timecodes_split.csv.
-Ici on ne fait que le lire :
-  - test  : split == "test" (jamais utilisé pendant le développement)
-  - val   : split == "dev" et fold == val_fold
-  - train : les autres folds de dev, + split == "train" (données ajoutées, ex. morceaux MJF de YouTube) :
-            toujours en train, jamais en validation, donc les folds de validation restent comparables
-  - exclu : vidéo écartée (fichier tronqué, annotation indécidable), dans aucun groupe
+The split itself (stratified by period, grouped by concert) is computed once by scripts/make_splits.ps1
+and stored in solos_timecodes_split.csv. Here it is only read:
+  - test  : split == "test" (never used during development)
+  - val   : split == "dev" and fold == val_fold
+  - train : the other dev folds, + split == "train" (added data, e.g. MJF songs from YouTube):
+            always in train, never in validation, so the validation folds stay comparable
+  - exclu : excluded video (truncated file, undecidable annotation), in no group
 
-Les features sont extraites pour tous les fichiers indépendamment du découpage
-(les extracteurs sont figés, donc aucune fuite) : changer de fold ne demande
-aucune ré-extraction.
+Features are extracted for all files independently of the split (the extractors are frozen,
+so there is no leak): changing fold requires no re-extraction.
 """
 
 from __future__ import annotations
@@ -26,7 +24,7 @@ def dev_folds(recs: list[Recording]) -> list[int]:
 def split_recordings(
     recs: list[Recording], val_fold: int | None
 ) -> dict[str, list[Recording]]:
-    """Renvoie {'train', 'val', 'test'}. val_fold=None -> tout le dev en train (entraînement final)."""
+    """Returns {'train', 'val', 'test'}. val_fold=None -> the whole dev set in train (final training)."""
     unknown = {r.split for r in recs} - {"dev", "train", "test", "exclu"}
     if unknown:
         raise ValueError(f"Valeurs de split inconnues : {unknown}")

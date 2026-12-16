@@ -1,1 +1,1 @@
-"""Extraction de features (extracteurs pré-entraînés figés)."""
+"""Feature extraction (frozen pretrained extractors)."""

@@ -1,11 +1,11 @@
-"""CLI : évaluation d'un run (ensemble des modèles de ses folds) sur le split de TEST.
+"""CLI: evaluation of a run (ensemble of its fold models) on the TEST split.
 
-À lancer une seule fois, à la fin, quand tous les choix (modalités, hyperparamètres) ont été faits
-sur la validation croisée : sinon le test n'est plus un test.
+Run it only once, at the end, when all choices (modalities, hyperparameters) have been made on
+cross-validation: otherwise the test set is no longer a test.
 
     .venv\\Scripts\\python.exe scripts/evaluate.py --run outputs/runs/bigru_mert_panns_video
 
-Écrit <run>/test_report.json et affiche les métriques (voir evaluation/report.py).
+Writes <run>/test_report.json and prints the metrics (see evaluation/report.py).
 """
 
 from __future__ import annotations

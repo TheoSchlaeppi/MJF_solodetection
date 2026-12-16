@@ -1,11 +1,11 @@
-"""Métriques par fenêtre et par segment de solo.
+"""Per-window and per-solo-segment metrics.
 
-- Par fenêtre (les fenêtres masquées, à ±1 s d'une borne, sont ignorées) : AUC, précision moyenne (AP), F1.
-- Par segment : un solo prédit et un solo annoté se correspondent si leur IoU (intersection / union
-  en temps) est >= 0,5 ; appariement un-à-un, plus grand IoU d'abord. On en déduit précision, rappel,
-  F1, l'erreur sur le début et la fin, et `f1_inst` (le segment compte seulement si l'instrument est bon).
-- Instrument seul (`instrument_metrics`) : sur les solos ANNOTÉS (segmentation parfaite), pour juger la
-  tête instrument indépendamment de la détection.
+- Per window (masked windows, within ±1 s of a boundary, are ignored): AUC, average precision (AP), F1.
+- Per segment: a predicted solo and an annotated solo match if their IoU (intersection / union in time)
+  is >= 0.5; one-to-one matching, highest IoU first. From this: precision, recall, F1, start and end
+  errors, and `f1_inst` (the segment only counts if the instrument is right).
+- Instrument only (`instrument_metrics`): on the ANNOTATED solos (perfect segmentation), to judge the
+  instrument head independently of detection.
 """
 
 from __future__ import annotations
@@ -60,14 +60,14 @@ INTRO_START_S = 15.0
 
 
 def is_intro_solo(start_s: float, intro_s: float = INTRO_START_S) -> bool:
-    """Un solo prédit qui commence au tout début de la vidéo : étiqueté « intro_solo » en sortie."""
+    """A predicted solo that starts at the very beginning of the video: labelled "intro_solo" in the output."""
     return start_s <= intro_s
 
 
 def match_segments(pred, gt, min_iou: float = 0.5, intro_s: float = INTRO_START_S) -> dict:
-    """pred : segments prédits (objets avec start_s, end_s, family) ; gt : [(début, fin, famille)].
-    n_intro : solos prédits non appariés, qui commencent avant intro_s et ne chevauchent aucun solo annoté
-    (comptés dans n_pred pour le score strict, retirés pour le score « avec intros »)."""
+    """pred: predicted segments (objects with start_s, end_s, family); gt: [(start, end, family)].
+    n_intro: unmatched predicted solos that start before intro_s and overlap no annotated solo
+    (counted in n_pred for the strict score, removed for the "with intros" score)."""
     pairs = sorted(((iou((p.start_s, p.end_s), g[:2]), i, j)
                     for i, p in enumerate(pred) for j, g in enumerate(gt)), reverse=True)
     used_p, used_g, matches = set(), set(), []
@@ -115,7 +115,7 @@ def aggregate_segments(stats: list[dict]) -> dict:
 
 
 def instrument_metrics(true: list[int], pred: list[int], n_classes: int) -> dict:
-    """Exactitude, exactitude équilibrée (moyenne du rappel par classe présente) et matrice de confusion."""
+    """Accuracy, balanced accuracy (mean recall over the classes present) and confusion matrix."""
     true, pred = np.asarray(true, int), np.asarray(pred, int)
     cm = np.zeros((n_classes, n_classes), int)
     for t, p in zip(true, pred):

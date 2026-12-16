@@ -1,4 +1,4 @@
-"""Association des noms du CSV aux fichiers audio, y compris avec des accents encodés différemment."""
+"""Mapping of CSV names to audio files, including accents encoded differently."""
 
 import importlib.util
 import unicodedata

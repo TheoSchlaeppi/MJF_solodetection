@@ -1,19 +1,18 @@
-"""Probabilités par fenêtre -> liste de solos (début, fin, instrument).
+"""Per-window probabilities -> list of solos (start, end, instrument).
 
-1. lisser p(solo) (moyenne glissante de `smooth_s`) puis seuiller avec hystérésis : une zone
-   s'étend tant que p(solo) >= `low`, et n'est gardée que si elle atteint `threshold` au moins une
-   fois. Les bords d'un solo (p ~ 0,4) sont ainsi récupérés sans garder les bosses qui ne montent
-   jamais haut. `low` = None : seuil unique (low = threshold) ;
-2. combler les trous < `min_gap_s`, retirer les zones < `min_solo_s` ;
-3. découper chaque zone là où l'instrument change : deux solos s'enchaînent souvent sans pause
-   (sax puis guitare), une seule zone « solo » en contient alors plusieurs. On lisse p(instrument)
-   sur `inst_smooth_s`, on prend l'instrument le plus probable par fenêtre et on fusionne les
-   morceaux < `min_part_s` avec leur voisin (None : min_part_s = min_solo_s). Séparé de
-   `min_solo_s` : un solo de sax de 15 s au milieu d'une zone ne doit pas être absorbé juste
-   parce que les zones isolées de 15 s sont, elles, souvent des faux positifs ;
-4. instrument d'un solo = moyenne de p(instrument) sur le segment, pondérée par p(solo).
+1. smooth p(solo) (moving average over `smooth_s`) then threshold with hysteresis: a zone extends as long
+   as p(solo) >= `low`, and is kept only if it reaches `threshold` at least once. The edges of a solo
+   (p ~ 0.4) are thus recovered without keeping bumps that never go high. `low` = None: single threshold
+   (low = threshold);
+2. fill gaps < `min_gap_s`, remove zones < `min_solo_s`;
+3. split each zone where the instrument changes: two solos often follow each other without a pause
+   (sax then guitar), and a single "solo" zone then contains several. p(instrument) is smoothed over
+   `inst_smooth_s`, the most likely instrument is taken per window, and parts < `min_part_s` are merged
+   with their neighbour (None: min_part_s = min_solo_s). Kept separate from `min_solo_s`: a 15 s sax solo
+   in the middle of a zone must not be absorbed just because isolated 15 s zones are often false positives;
+4. instrument of a solo = mean of p(instrument) over the segment, weighted by p(solo).
 
-Les paramètres sont choisis sur la validation (`tune_params`), jamais sur le test.
+Parameters are chosen on validation (`tune_params`), never on test.
 """
 
 from __future__ import annotations
@@ -48,10 +47,10 @@ class Segment:
 
 
 def moving_average(x: np.ndarray, size: int) -> np.ndarray:
-    """Moyenne glissante centrée sur l'axe 0 (fenêtre tronquée aux bords).
+    """Centred moving average along axis 0 (window truncated at the edges).
 
-    Une taille paire est arrondie à l'impair supérieur : sinon la moyenne n'est pas centrée et
-    décale tous les débuts et fins d'une demi-fenêtre.
+    An even size is rounded up to the next odd one: otherwise the average is not centred and shifts
+    every start and end by half a window.
     """
     x = np.asarray(x, dtype=np.float64)
     size = size + 1 - size % 2
@@ -65,13 +64,13 @@ def moving_average(x: np.ndarray, size: int) -> np.ndarray:
 
 
 def runs(mask: np.ndarray) -> list[tuple[int, int]]:
-    """Plages [a, b) où mask est vrai."""
+    """Ranges [a, b) where mask is true."""
     d = np.diff(np.concatenate([[0], mask.astype(np.int8), [0]]))
     return list(zip(np.flatnonzero(d == 1), np.flatnonzero(d == -1)))
 
 
 def _label_runs(labels: np.ndarray) -> list[list[int]]:
-    """Plages [a, b, label] de valeurs identiques consécutives."""
+    """Ranges [a, b, label] of identical consecutive values."""
     out, a = [], 0
     for t in range(1, len(labels) + 1):
         if t == len(labels) or labels[t] != labels[a]:
@@ -81,7 +80,7 @@ def _label_runs(labels: np.ndarray) -> list[list[int]]:
 
 
 def _merge_short(parts: list[list[int]], min_len: int) -> list[list[int]]:
-    """Fusionne les plages trop courtes avec leur plus long voisin, puis les voisines de même label."""
+    """Merges ranges that are too short into their longest neighbour, then neighbours with the same label."""
     parts = [p[:] for p in parts]
     while len(parts) > 1:
         lens = [b - a for a, b, _ in parts]
@@ -109,7 +108,7 @@ def _merge_short(parts: list[list[int]], min_len: int) -> list[list[int]]:
 
 def decode(p_solo: np.ndarray, p_inst: np.ndarray, window_s: float = 0.5,
            params: DecodeParams | None = None) -> list[Segment]:
-    """p_solo (T,), p_inst (T, K) -> solos détectés, triés par début."""
+    """p_solo (T,), p_inst (T, K) -> detected solos, sorted by start."""
     P = params or DecodeParams()
     w = lambda s: max(1, int(round(s / window_s)))  # noqa: E731  secondes -> fenêtres
     sm = moving_average(p_solo, w(P.smooth_s))
@@ -154,17 +153,17 @@ DEFAULT_GRID = {
 
 
 def _redundant(P: DecodeParams) -> bool:
-    """Combinaison équivalente à une autre déjà testée (low ou min_part_s sans effet)."""
+    """Combination equivalent to another one already tested (low or min_part_s without effect)."""
     return ((P.low is not None and P.low >= P.threshold)
             or (P.min_part_s is not None and P.min_part_s >= P.min_solo_s))
 
 
 def tune_params(preds: list[tuple[np.ndarray, np.ndarray, list]], window_s: float = 0.5,
                 grid: dict | None = None, iou: float = 0.5) -> tuple[DecodeParams, dict]:
-    """Recherche sur grille des paramètres qui maximisent le F1 par segment (instrument compris)
-    sur des vidéos de VALIDATION. preds : [(p_solo, p_inst, segments annotés)].
+    """Grid search for the parameters that maximize the per-segment F1 (instrument included)
+    on VALIDATION videos. preds: [(p_solo, p_inst, annotated segments)].
 
-    Critère : F1 des segments trouvés avec le bon instrument, puis F1 des segments à égalité.
+    Criterion: F1 of the segments found with the right instrument, then segment F1 to break ties.
     """
     from solodetection.evaluation.metrics import aggregate_segments, match_segments
 

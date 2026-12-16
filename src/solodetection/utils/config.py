@@ -1,4 +1,4 @@
-"""Chargement des fichiers de configuration YAML."""
+"""Loading of YAML configuration files."""
 
 from pathlib import Path
 

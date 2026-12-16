@@ -1,8 +1,8 @@
-"""Modality Dropout appliqué pendant l'entraînement.
+"""Modality Dropout applied during training.
 
-Pour chaque extrait du batch, chaque modalité est mise à zéro avec la probabilité p (au moins une
-est toujours gardée). Le modèle apprend ainsi à se passer d'une modalité absente ou peu fiable
-(vieilles vidéos floues), et on peut l'utiliser sans vidéo, ou sans audio, à l'inférence.
+For each crop in the batch, each modality is zeroed with probability p (at least one is always kept).
+The model thus learns to do without a missing or unreliable modality (old blurry videos), and it can
+be used without video, or without audio, at inference.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ import torch
 
 
 def modality_dropout(feats: list[torch.Tensor], p: float, training: bool) -> list[torch.Tensor]:
-    """feats : M tenseurs (B, T, D) -> mêmes formes, certaines modalités mises à zéro par extrait."""
+    """feats: M tensors (B, T, D) -> same shapes, some modalities zeroed per crop."""
     if not training or p <= 0 or len(feats) < 2:
         return feats
     B, M = feats[0].shape[0], len(feats)

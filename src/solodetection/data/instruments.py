@@ -1,7 +1,7 @@
-"""Instrument annoté (texte libre du CSV) -> une des 7 familles prédites par le modèle.
+"""Annotated instrument (free text in the CSV) -> one of the 7 families predicted by the model.
 
-Avec 210 solos (4 flûtes, 2 clarinettes...), les instruments rares ne peuvent pas être appris seuls :
-on les regroupe en familles, les mêmes que les features vidéo CLIP (+ « autre »).
+With 210 solos (4 flutes, 2 clarinets...), rare instruments cannot be learned on their own:
+they are grouped into families, the same as the CLIP video features (+ "other").
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ _RULES = (
 
 
 def instrument_family(label: str) -> str:
-    """'guitare électrique' -> 'guitare' ; un instrument inconnu -> 'autre'."""
+    """'guitare électrique' -> 'guitare'; an unknown instrument -> 'autre'."""
     text = label.lower()
     hits = [(text.find(pat), fam) for pat, fam in _RULES if pat in text]
     return min(hits)[1] if hits else "autre"

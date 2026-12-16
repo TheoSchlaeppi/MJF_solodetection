@@ -1,14 +1,14 @@
-"""CLI : comparer le décodage semi-HMM aux règles actuelles, SANS réentraîner (validation seulement).
+"""CLI: compare semi-HMM decoding with the current rules, WITHOUT retraining (validation only).
 
-Relit les probabilités hors-fold d'un run (<run>/fold*/val_preds.npz) et décode avec les deux méthodes.
-Deux chiffres pour chacune :
-- « même protocole que cv_report » : réglages choisis et évalués sur les mêmes vidéos (optimiste) ;
-- « fold par fold » : réglages choisis sur 4 folds, évalués sur le 5e. C'est le chiffre à comparer, les deux
-  méthodes n'ayant pas le même nombre de réglages.
-Durées et transitions du semi-HMM : apprises sur les folds autres que celui de la vidéo décodée.
-Écrit <run>/semihmm_report.json (comparaison) et <run>/semihmm_params.json (réglages choisis sur toutes les
-vidéos hors-fold + durées et transitions de tout le dev), que predict.py et evaluate.py utilisent ensuite.
-Lancé automatiquement à la fin de train.py quand il y a plusieurs folds. Ne touche pas à decode_params.json ni cv_report.json.
+Reads the out-of-fold probabilities of a run (<run>/fold*/val_preds.npz) and decodes with both methods.
+Two figures for each:
+- "same protocol as cv_report": settings chosen and evaluated on the same videos (optimistic);
+- "fold by fold": settings chosen on 4 folds, evaluated on the 5th. This is the figure to compare, since
+  the two methods do not have the same number of settings.
+Semi-HMM durations and transitions: learned on the folds other than the one of the decoded video.
+Writes <run>/semihmm_report.json (comparison) and <run>/semihmm_params.json (settings chosen on all
+out-of-fold videos + durations and transitions of the whole dev set), then used by predict.py and evaluate.py.
+Run automatically at the end of train.py when there are several folds. Does not touch decode_params.json or cv_report.json.
 
     .venv\\Scripts\\python.exe scripts/eval_semihmm.py --run outputs/runs/bigru_mert_panns_video
 """
@@ -56,19 +56,19 @@ def run_decoder(item: dict, P) -> list:
 
 
 def video_stats(params: list, item: dict) -> list[dict]:
-    """Une vidéo, toutes les configurations -> comptages par configuration."""
+    """One video, all configurations -> counts per configuration."""
     return [match_segments(run_decoder(item, P), item["gt"]) for P in params]
 
 
 def select(counts: np.ndarray, videos: np.ndarray) -> int:
-    """Meilleure configuration sur ces vidéos : F1 avec instrument, puis F1 (comme tune_params).
-    counts : (vidéos, configurations, [tp, tp_inst, n_pred, n_gt])."""
+    """Best configuration on these videos: F1 with instrument, then F1 (like tune_params).
+    counts: (videos, configurations, [tp, tp_inst, n_pred, n_gt])."""
     tp, tpi, n_pred, n_gt = counts[videos].sum(0).T
     return int(np.lexsort((-2 * tp / (n_pred + n_gt), -2 * tpi / (n_pred + n_gt)))[0])
 
 
 def count_fused(items: list[dict], preds: list[list], max_gap_s: float) -> tuple[int, int]:
-    """(paires de solos consécutifs couvertes à >= 50 % chacune par UN seul solo prédit, nombre de paires)."""
+    """(pairs of consecutive solos each covered at >= 50 % by ONE single predicted solo, number of pairs)."""
     fused = total = 0
     for it, segs in zip(items, preds):
         gt = sorted(it["gt"])

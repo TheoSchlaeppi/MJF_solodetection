@@ -1,4 +1,4 @@
-"""Modèles de fusion et classifieurs temporels."""
+"""Fusion models and temporal classifiers."""
 
 from .fusion import SoloDetector
 

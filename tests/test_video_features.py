@@ -1,4 +1,4 @@
-"""Tests du vecteur de features vidéo sur des squelettes synthétiques (aucune vraie vidéo).
+"""Tests of the video feature vector on synthetic skeletons (no real video).
 
     .\\.venv\\python.exe tests/test_video_features.py
 """
@@ -21,8 +21,8 @@ W, H, FPS, STRIDE, N_AN = 640, 480, 25.0, 2, 50   # 50 images analysées = 100 i
 
 
 def person(cx, cy, wrist_dx=0.0, wrist_dy=0.0, scale=1.0, profile=False):
-    """Un musicien en pixels : 17 points COCO + boîte. Épaules écartées de 40*scale px
-    (1 px seulement de profil : les épaules se superposent à l'écran)."""
+    """A musician in pixels: 17 COCO points + box. Shoulders 40*scale px apart
+    (only 1 px in profile: the shoulders overlap on screen)."""
     s = scale
     half_sh = 0.5 * s if profile else 20 * s
     k = np.zeros((17, 2))
@@ -39,7 +39,7 @@ def person(cx, cy, wrist_dx=0.0, wrist_dy=0.0, scale=1.0, profile=False):
 
 
 def make_tracks(people_at, cuts=(), extra=None):
-    """people_at(p, t) -> liste de (track_id, kpts_px, box_px, conf) pour l'image analysée p."""
+    """people_at(p, t) -> list of (track_id, kpts_px, box_px, conf) for the analysed frame p."""
     rows = {k: [] for k in ("frame", "time_s", "track_id", "box_xyxyn", "box_conf", "kpt_xyn", "kpt_conf", "shot")}
     frames = np.arange(N_AN) * STRIDE
     cut = np.zeros(N_AN, np.uint8)
@@ -84,7 +84,7 @@ def test_shape_names_no_nan():
 
 
 def test_video_without_anyone():
-    """Plan sur le public ou la salle pendant toute la vidéo : pas de crash, tout à 0."""
+    """Shot of the audience or the hall for the whole video: no crash, everything at 0."""
     X, _ = compute_video_features(make_tracks(lambda p, t: []))
     assert X.shape == (8, 24) and not np.isnan(X).any() and np.all(X == 0)
 
@@ -98,7 +98,7 @@ def test_static_vs_playing():
 
 
 def test_camera_pan_does_not_create_motion():
-    """Panoramique de 150 px/s : tout le corps bouge, mais la vitesse relative ne change pas."""
+    """Pan at 150 px/s: the whole body moves, but the relative speed does not change."""
     pan = lambda t: 150 * t  # noqa: E731
     Xp, _ = compute_video_features(make_tracks(lambda p, t: [(1, *person(320, 150, wrist_dx=playing(t)), 0.9)]))
     Xpan, _ = compute_video_features(make_tracks(
@@ -109,8 +109,8 @@ def test_camera_pan_does_not_create_motion():
 
 
 def test_profile_musician_has_sane_speed():
-    """Bug corrigé : de profil, la largeur d'épaules ~0 faisait exploser la vitesse.
-    La taille du corps (torse, tête) donne maintenant la même vitesse que de face."""
+    """Fixed bug: in profile, the shoulder width ~0 made the speed explode.
+    The body size (torso, head) now gives the same speed as from the front."""
     Xf, _ = compute_video_features(make_tracks(lambda p, t: [(1, *person(320, 150, wrist_dx=playing(t)), 0.9)]))
     Xp, _ = compute_video_features(make_tracks(
         lambda p, t: [(1, *person(320, 150, wrist_dx=playing(t), profile=True), 0.9)]))
@@ -119,14 +119,14 @@ def test_profile_musician_has_sane_speed():
 
 
 def test_tiny_person_gets_no_speed():
-    """Personne minuscule (taille < 2 % de l'image) : points trop imprécis, pas de vitesse."""
+    """Tiny person (size < 2 % of the image): points too imprecise, no speed."""
     X, _ = compute_video_features(make_tracks(
         lambda p, t: [(1, *person(320, 150, wrist_dx=playing(t, amp=2), scale=0.1), 0.9)]))
     assert col(X, "motion_valid").max() == 0 and col(X, "main_wrist_speed").max() == 0
 
 
 def test_no_speed_across_cut():
-    """Au cut, même ID mais nouvelle personne (poignets ailleurs) : pas de faux pic de vitesse."""
+    """At a cut, same ID but new person (wrists elsewhere): no false speed peak."""
     def people(p, t):
         dy = 0.0 if p < 25 else -60.0  # saut énorme de la position relative des poignets
         return [(1, *person(320, 150, wrist_dy=dy), 0.9)]

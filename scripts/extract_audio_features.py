@@ -1,12 +1,11 @@
-"""CLI : extraction des features audio vers le cache $MJF_DATA_ROOT/<features_dir>/.
+"""CLI: extraction of audio features into the cache $MJF_DATA_ROOT/<features_dir>/.
 
-La liste des fichiers vient du CSV d'annotations (colonne video_filename) : on
-n'extrait que les enregistrements labellisés, et l'audio est lu directement dans
-les vidéos .mp4. Les features sont indépendantes du découpage train/val/test,
-qui est appliqué plus tard à l'entraînement. Un fichier en échec n'arrête pas
-l'extraction : la liste des échecs est affichée à la fin.
+The file list comes from the annotation CSV (video_filename column): only labelled recordings are
+extracted, and the audio is read directly from the .mp4 videos. Features are independent of the
+train/val/test split, which is applied later at training. A failing file does not stop the extraction:
+the list of failures is printed at the end.
 
-Exemple :
+Example:
     python scripts/extract_audio_features.py --extractor mert --limit 1
     python scripts/extract_audio_features.py --extractor mert --split test
     python scripts/extract_audio_features.py --extractor mert --model m-a-p/MERT-v1-330M
@@ -25,10 +24,10 @@ from solodetection.utils.paths import data_root, feature_file, repo_path
 
 
 def find_files(directory: Path, names: list[str]) -> tuple[dict[str, Path], list[str]]:
-    """Associe chaque nom de fichier du CSV à un fichier sous `directory` (sous-dossiers compris).
+    """Maps each file name of the CSV to a file under `directory` (subfolders included).
 
-    Les noms sont comparés en forme Unicode NFC : un même accent peut être encodé
-    différemment selon l'OS qui a créé le fichier (macOS écrit souvent en NFD).
+    Names are compared in Unicode NFC form: the same accent can be encoded differently depending
+    on the OS that created the file (macOS often writes NFD).
     """
     def norm(s: str) -> str:
         return unicodedata.normalize("NFC", s)
@@ -40,7 +39,7 @@ def find_files(directory: Path, names: list[str]) -> tuple[dict[str, Path], list
 
 
 def select_recordings(args, cfg: dict):
-    """Enregistrements du CSV à traiter et chemin de leur vidéo."""
+    """CSV recordings to process and the path of their video."""
     root = data_root()
     recs = load_recordings(root / cfg["data"]["annotations_csv"])
     if args.split:
