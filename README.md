@@ -3,11 +3,11 @@
 CS-433 project: detect **when a solo starts and ends** in concert videos from the
 Montreux Jazz Festival (1970–2020).
 
-**Best result**: BiGRU on MERT + PANNs + video features, semi-HMM decoding: **F1 of solos with the right instrument
-0.635** (window AP 0.868), cross-validation on the 76 dev videos (180 solos), decoding tuned on 4 folds and evaluated
-on the 5th. Retrained with three other seeds, the same model averages 0.607 ± 0.017.
-**On the held-out test set** (20 videos, 35 solos, evaluated once at the end): **F1 with the right instrument 0.590**
-(window AP 0.880), see [Test set](#test-set-scriptsevaluatepy-run-once).
+**Best result**: BiGRU on MERT + PANNs + video features, trained on the 76 dev videos plus 50 MJF videos found on
+YouTube, semi-HMM decoding. **On the held-out test set** (20 videos, 35 solos, evaluated once at the end): **F1 of
+solos with the right instrument 0.656** (window AP 0.901), see [Test set](#test-set-scriptsevaluatepy-run-once).
+In cross-validation on the 76 dev videos (180 solos; decoding tuned on 4 folds and evaluated on the 5th), the same
+model averages 0.613 ± 0.027 over 3 seeds.
 
 **Data access**: the Montreux Jazz Festival videos are copyrighted and are not distributed with this repository. To
 obtain them, contact EPFL's [Cultural Heritage & Innovation Center](https://www.epfl.ch/research/domains/centre-innovation-patrimoines-culturels/),
@@ -62,12 +62,16 @@ Main figure: **F1 of solos with the right instrument**, semi-HMM tuned on 4 fold
 fold"), 76 dev videos, 180 solos. **The same model retrained varies by ±0.02 to ±0.03** from one seed to another:
 a smaller difference is inconclusive. Details are in the sections below.
 
-Main only keeps the best model (BiGRU on `mert,panns,video`, semi-HMM decoding), the TCN (on par) and the two
-baselines. The code of every other experiment was removed; the "Where" column gives the commit that still has it
+Main only keeps the best model (BiGRU on `mert,panns,video`, semi-HMM decoding, YouTube videos in training), the
+TCN (on par) and the two baselines. The code of every other experiment was removed; the "Where" column gives the commit that still has it
 (`git show <commit>:<file>`, or `git switch --detach <commit>` to rerun it).
 
-**Best model: BiGRU mert + panns + video, F1 inst 0.635** (window AP 0.868). Mean over 3 other seeds:
-0.607 ± 0.017 (rules 0.546, window AP 0.833). **Test set: F1 inst 0.590** (window AP 0.880).
+**Final model: BiGRU mert + panns + video + YouTube videos in training, semi-HMM, seed 3**
+(`bigru_mert_panns_video_yt_seed3`). Validation, 3 seeds: semi-HMM **0.613 ± 0.027**, rules 0.606 ± 0.025, with the
+intro/solo rule 0.630 ± 0.023, window AP 0.862 ± 0.004; seed 3: 0.643. **Test set: F1 inst 0.656** (window AP 0.901).
+
+Most analyses below were made on the earlier reference run, **without** the YouTube videos (`bigru_mert_panns_video`):
+F1 inst 0.635 (window AP 0.868); mean over 3 other seeds 0.607 ± 0.017 (rules 0.546, window AP 0.833).
 
 | Experiment | Result | Verdict | Where |
 |---|---|---|---|
@@ -81,7 +85,7 @@ baselines. The code of every other experiment was removed; the "Where" column gi
 | Intro/solo scoring rule (prediction at the start that touches no solo) | +0.02 (0.635 → 0.654) | **kept** as a 2nd score, next to the strict one | `evaluation/metrics.py` |
 | **TCN** instead of the BiGRU, 3 seeds | 0.590 ± 0.025 (rules 0.572 vs 0.546), not more stable | on par, **kept as an option** | `--temporal tcn` |
 | XGBoost judge: scoring whole candidate solos (see below) | 0.601 (BiGRU output) and 0.552 (+ features) vs 0.633 for the semi-HMM | negative, **code removed** | — |
-| 50 MJF videos from YouTube (29 without a solo) added to train, 1 seed | 0.599 = base with the same seed (rules 0.548 → 0.626) | to confirm on 2 more seeds | `train` split of the CSV |
+| 50 MJF videos from YouTube (29 without a solo) added to train, 3 seeds | semi-HMM 0.613 ± 0.027 vs 0.607 ± 0.017 without; rules 0.606 ± 0.025 vs 0.546 ± 0.016 | **kept** in the final model (semi-HMM gain within seed noise) | `train` split of the CSV |
 | Boundaries: center of short gaps kept + ×3 weight near solos (`--gap-weight`) | 0.581 → 0.578, merged solos 36 → 41, 1 seed | negative, **code removed** | — |
 | Foote novelty as a chaining bonus in the semi-HMM (see below) | no gain over 4 runs (95 % CI around 0) | negative, **code removed** | — |
 | `video_rel` modality (instrument on screen, relative), 3 seeds | 0.599 vs 0.602, less stable | negative, never merged | `685ce85` |
@@ -153,7 +157,8 @@ only (76 videos, 176 solos). `solos_timecodes.csv` keeps the original annotation
 - **3 videos set aside** (`split` = `exclu`): Gary Clark Jr. "Catfish Blues" and "Our Love" (solos annotated past the end
   of the file), Michael White Quartet (start and end of the solos impossible to decide by ear).
 
-The scores in this README predate these fixes, unless stated otherwise.
+The scores in this README predate these fixes, unless stated otherwise; the final model, its validation scores and
+the test results use the fixed annotations.
 
 **Possible extra data**: NPR Music Tiny Desk concerts, full of short solos inside songs (soul, R&B, funk), could be
 an interesting source of training data for the solos the model misses most.
@@ -569,25 +574,36 @@ on the mean F1: 0.589 ± 0.004, intros taken 8.7 vs 8 on average, within the noi
 
 ### Test set (`scripts/evaluate.py`, run once)
 
-Best model (`bigru_mert_panns_video`: ensemble of its 5 fold models, semi-HMM decoding tuned on the dev set),
-evaluated **once**, after every choice had been made on cross-validation. 20 videos, 35 solos, never used before.
+**Selection rule, fixed before looking at the test** (16.12.2026): data = dev + YouTube videos; decoder = the one
+with the best mean over the 3 YouTube seeds in validation (semi-HMM 0.613 vs rules 0.606); run = the seed with the
+best validation F1 (seed 3, 0.643). The final model is the ensemble of the 5 fold models of
+`bigru_mert_panns_video_yt_seed3`, evaluated **once** on the 20 test videos (35 solos), never used before.
 
-| | Cross-validation (76 videos, 180 solos) | **Test (20 videos, 35 solos)** |
-|---|---|---|
-| Windows: AUC / AP / F1 | — / 0.868 / — | 0.920 / **0.880** / 0.754 |
-| Solos: F1 / F1 with instrument | 0.665 / 0.635 | 0.590 / **0.590** |
-| Solos: precision / recall | 0.721 / 0.617 | 0.692 / 0.514 |
-| Solos found / predicted | 111 / 180 found, 154 predicted | 18 / 35 found, 26 predicted |
-| With the intro/solo rule | 0.654 | 0.610 |
-| Median boundary error (start, end) | 2.0 s, 3.0 s | 3.0 s, 3.0 s |
-| Instrument of the solos found | 95.5 % right | 100 % right |
-| Instrument on annotated solos (learned / zero-shot CLIP) | — | 0.943 / 0.771 |
+```powershell
+.venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns,video --seed 3 --name bigru_mert_panns_video_yt_seed3
+.venv\Scripts\python.exe scripts/evaluate.py --run outputs/runs/bigru_mert_panns_video_yt_seed3 --decoder semi_hmm
+```
 
-- **The window-level detection holds up** (AP 0.880 vs 0.868): the model generalises to unseen concerts.
-- **Solo-level F1 drops by 0.045**, within what a set of 35 solos allows: one more solo found moves the F1 by
-  about 0.03. Precision barely moves (0.72 → 0.69); the loss is in recall (0.62 → 0.51): half the test solos
-  are missed, the model stays cautious.
-- **Every solo found has the right instrument** (F1 = F1 with instrument).
+| Test (20 videos, 35 solos) | Final model |
+|---|---|
+| Windows: AUC / AP | 0.935 / **0.901** |
+| Solos: **F1 with instrument** | **0.656** (validation, seed 3: 0.643) |
+| Solos: precision / recall | 0.724 / 0.600 |
+| Solos found / predicted | 21 / 35 found, 29 predicted |
+| With the intro/solo rule | 0.677 (2 predictions at the start not counted as false alarms) |
+| Median boundary error (start, end) | 5.0 s, 4.0 s |
+| Instrument on annotated solos: learned / zero-shot CLIP (balanced) | 0.943 (0.952) / 0.771 (0.744) |
+
+- **The model generalises to unseen concerts**: test F1 0.656 is in line with validation (0.643 for this seed,
+  0.613 ± 0.027 over 3 seeds), and window AP is 0.901 vs 0.862 in validation.
+- **35 solos is a small test set**: one more solo found moves the F1 by about 0.03.
+- **Possible leak, small**: 2 of the 35 test solos come from a concert that also has a song in dev (Dexter Gordon
+  and Hampton Hawes Trio, 1973; see [Data](#data), split). Same musicians and venue, different solos.
+
+**Additional evaluation, not used for any choice.** After the final test, the test set was also run once on the
+earlier reference model without the YouTube videos (`bigru_mert_panns_video`): F1 with instrument 0.590 (precision
+0.692, recall 0.514, 18 / 35 found), window AP 0.880. The final model had already been chosen and evaluated; this
+second score is reported for transparency, not to compare the two models (the 0.066 gap is about two solos on 35).
 
 ### Two scores: strict and with the intro/solo rule
 

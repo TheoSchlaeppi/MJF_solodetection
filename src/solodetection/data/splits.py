@@ -1,6 +1,6 @@
 """Train/val/test split from the `split` and `fold` columns of the CSV.
 
-The split itself (stratified by period, grouped by concert) is computed once by scripts/make_splits.ps1
+The split itself (stratified by period, grouped by recording_key, i.e. by song) is computed once by scripts/make_splits.ps1
 and stored in solos_timecodes_split.csv. Here it is only read:
   - test  : split == "test" (never used during development)
   - val   : split == "dev" and fold == val_fold

@@ -42,5 +42,5 @@ postprocess:
   grid: null   # null = default grid (inference/postprocess.py), chosen on validation
 
 split:
-  # Split already computed in annotations_csv (grouped by concert, stratified by period).
+  # Split already computed in annotations_csv (grouped by recording_key, i.e. by song, stratified by period).
   val_fold: 0   # dev fold used for validation; null = all of dev in train
