@@ -43,10 +43,11 @@ from solodetection.features.video.video_features import compute_video_features, 
 from solodetection.utils.paths import data_root, feature_file, features_root, repo_path  # noqa: E402
 
 
-def list_videos(csv_path: Path) -> dict[str, str]:
-    """{video file name: recording_key}, unique videos in CSV order."""
+def list_videos(csv_path: Path, split: str | None = None) -> dict[str, str]:
+    """{video file name: recording_key}, unique videos in CSV order (only one split if given)."""
     with open(csv_path, encoding="utf-8-sig", newline="") as f:
-        return {row["video_filename"]: row["recording_key"] for row in csv.DictReader(f)}
+        return {row["video_filename"]: row["recording_key"] for row in csv.DictReader(f)
+                if split is None or row.get("split") == split}
 
 
 def main() -> int:
@@ -54,18 +55,19 @@ def main() -> int:
     p.add_argument("--config", default=str(repo_path("configs/default.yaml")))
     p.add_argument("--video", help="process only this video (file name)")
     p.add_argument("--limit", type=int, help="process only the first N videos")
+    p.add_argument("--split", choices=["dev", "train", "test"], default=None, help="process only one split")
     p.add_argument("--model", default="yolo11n-pose.pt", help="yolo11n-pose.pt (fast) or yolo11s-pose.pt")
     p.add_argument("--tracker", default="bytetrack", choices=sorted(TRACKERS),
                    help="bytetrack (fast) or botsort (tracks better when the camera moves, slower)")
     p.add_argument("--imgsz", type=int, default=640)
-    p.add_argument("--device", default="cpu", help="cpu, or 0 for the first NVIDIA GPU")
+    p.add_argument("--device", default="cpu", help="cpu, mps (Apple GPU), or 0 for the first NVIDIA GPU")
     p.add_argument("--instruments", action="store_true",
                    help="classify the main person with CLIP (~2 fps) for the 7 instrument features")
     p.add_argument("--cut-threshold", type=float, default=None, help="cut detection threshold (default 0.5)")
     p.add_argument("--features-only", action="store_true",
                    help="do not run YOLO: recompute the 24 features from the skeletons already extracted")
-    p.add_argument("--output-name", default="video",
-                   help="subfolder for the 24 features (e.g. video_v2 to avoid overwriting the current version)")
+    p.add_argument("--output-name", default=None,
+                   help="subfolder for the 24 features (default: data.video_features from the config, video_v2)")
     p.add_argument("--overwrite", action="store_true", help="redo even if the files exist")
     args = p.parse_args()
 
@@ -73,16 +75,17 @@ def main() -> int:
     # Feature cache: the repo's features/ if it exists, otherwise $MJF_DATA_ROOT/features.
     features_dir = features_root(cfg["data"]["features_dir"])
     fps = float(cfg["video"]["fps"])
+    args.output_name = args.output_name or cfg["data"].get("video_features", "video_v2")
     window_s = float(cfg["data"]["window_s"])
 
     if args.features_only:
         # No need for the videos: list of videos from the versioned copy of the CSV.
         videos_dir = None
-        keys = list_videos(repo_path("annotations/solos_timecodes_split.csv"))
+        keys = list_videos(repo_path("annotations/solos_timecodes_split.csv"), args.split)
     else:
         root = data_root()
         videos_dir = root / cfg["data"]["videos_dir"]
-        keys = list_videos(root / cfg["data"]["annotations_csv"])
+        keys = list_videos(root / cfg["data"]["annotations_csv"], args.split)
     print(f"Feature cache: {features_dir}")
     names = [args.video] if args.video else list(keys)
     if args.limit:
@@ -91,7 +94,8 @@ def main() -> int:
     classifier = None
     if args.instruments and not args.features_only:
         from solodetection.features.video.instruments import MusicianClassifier
-        classifier = MusicianClassifier(device="cpu" if args.device == "cpu" else f"cuda:{args.device}")
+        clip_device = args.device if args.device in ("cpu", "mps") or args.device.startswith("cuda") else f"cuda:{args.device}"
+        classifier = MusicianClassifier(device=clip_device)
 
     print(f"{len(names)} video(s) | {fps:g} fps | {args.model} | tracker {args.tracker} | "
           f"instruments {'from the skeletons' if args.features_only else ('CLIP' if classifier else 'no')} | "

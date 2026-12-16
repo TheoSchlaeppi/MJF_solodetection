@@ -253,6 +253,7 @@ python scripts/extract_audio_features.py --extractor mert  --limit 1
 python scripts/extract_audio_features.py --extractor panns --limit 1
 python scripts/extract_video_features.py --instruments --limit 1
 python scripts/extract_video_features.py --features-only           # recompute the 24 features without YOLO
+python scripts/extract_video_features.py --instruments --split test --device mps   # test videos only, Apple GPU
 
 pytest                                                              # tests on synthetic data
 ```
