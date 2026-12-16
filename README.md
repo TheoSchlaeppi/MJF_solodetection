@@ -18,6 +18,37 @@ vidéo .mp4 ─┬─ audio ─► MERT, PANNs (figés) ────────
 - **Petit modèle temporel** entraîné sur ces features, avec *Modality Dropout* (apprendre à se passer
   d'une modalité absente ou peu fiable, ex. vieilles vidéos floues).
 
+## Ce qu'on a testé (résumé)
+
+Chiffre principal : **F1 des solos avec le bon instrument**, semi-HMM réglé sur 4 folds et évalué sur le 5e (« fold par
+fold »), 76 vidéos de dev, 180 solos. **Un même modèle réentraîné varie de ±0,02 à ±0,03** d'une graine à l'autre :
+un écart plus petit ne permet pas de conclure. Les détails sont dans les sections plus bas.
+
+**Référence : BiGRU mert + panns + vidéo, 3 graines : 0,607 ± 0,017** (règles 0,546, AP fenêtres 0,833).
+
+| Essai | Résultat | Verdict | Où |
+|---|---|---|---|
+| Régression logistique sans modèle temporel | 0,487 contre 0,585 pour le BiGRU (anciennes annotations) | lire le temps est utile | `train_baseline.py` |
+| Décodage semi-HMM au lieu des règles | +0,03 à +0,05 sur 2 entraînements | **gardé** (décodage par défaut) | `inference/semi_hmm.py` |
+| Modalité `panns_ctx` (contraste au morceau, voix) | 0,537 → 0,542 après redécodage, sous la base | non retenu (option) | `--modalities ...,panns_ctx` |
+| Audio normalisé par morceau (`--song-norm`) | 0,534 contre 0,585 | non retenu (option) | `--song-norm` |
+| Modèle choisi sur l'AP au lieu de la loss | AP 0,790 → 0,816 mais F1 0,585 → 0,535 | non retenu | `train.select_on` |
+| Vidéo coupée à l'inférence | sans vidéo : 0,635 → 0,585, baisse dans 5 folds sur 5 | la vidéo sert ; deux modèles séparés : écarté | branche `bigru-songcenter` |
+| Intros : modalité `pos` + 25 % d'extraits au début, 3 graines | 0,589 ± 0,004 (règles +0,02) ; intros prises 8,7 contre 8 en moyenne | non concluant (option) | `--modalities ...,pos --start-crop-p 0.25` |
+| Règle de score intro/solo (prédiction au début qui ne touche aucun solo) | +0,02 (0,635 → 0,654) | **gardé** comme 2e score, à côté du strict | `evaluation/metrics.py` |
+| **TCN** au lieu du BiGRU, 3 graines | 0,590 ± 0,025 (règles 0,572 contre 0,546), pas plus stable | à égalité, **gardé en option** | `--temporal tcn` |
+| Juge XGBoost : noter des solos candidats entiers | 0,601 (sortie du BiGRU) et 0,552 (+ features) contre 0,633 pour le semi-HMM | négatif | `eval_xgboost.py` |
+| 71 vidéos MJF de YouTube ajoutées au train, 1 graine | 0,599 = base de même graine (règles 0,548 → 0,626) | à confirmer sur 2 autres graines | `youtube_candidates.py`, split `train` |
+| Frontières : centre des trous courts gardé + poids ×3 près des solos (`--gap-weight`) | 0,581 → 0,578, solos fusionnés 36 → 41, 1 graine | négatif, **code retiré** | — |
+| Nouveauté de Foote comme bonus d'enchaînement du semi-HMM | aucun gain sur 4 runs (IC 95 % autour de 0) | négatif, **code retiré** (Foote reste dans le juge XGBoost) | — |
+| Modalité `video_rel` (instrument à l'image, relatif), 3 graines | 0,599 contre 0,602, plus instable | négatif, pas dans main | branche `bigru-video-rel` |
+| Audio + écart au morceau (`mert_c`, `panns_c`) | sonde linéaire AP 0,711 → 0,733, jamais entraîné avec le BiGRU | pas testé, pas dans main | branche `bigru-songcenter` |
+| Identité des musiciens (`pid`, ArcFace + DINOv2) et tête frontière | F1 0,574 → 0,545 ; 0 paire du même instrument séparée sur 15 | négatif, pas dans main | branche `bigru-boundary` |
+| Niveaux des stems Demucs | 0,555 contre 0,491 et 0,601 sans (2 entraînements) | non concluant, pas dans main | branche `bigru-stems` |
+
+**Erreurs restantes du meilleur modèle** (`diagnose_errors.py`) : les frontières d'abord (29 solos fusionnés avec un
+voisin, 14 mal découpés), puis les solos courts (< 30 s : 15 trouvés sur 51) et 23 solos que le réseau n'entend pas.
+
 ## Données
 
 Aucune donnée n'est versionnée. Deux emplacements, résolus par `src/solodetection/utils/paths.py` :
@@ -441,7 +472,7 @@ durée propre à ces solos, ~100 s contre 52 s). Résultat : 43 → 42 faux posi
 donne p(solo) ≈ 0,87 sur ces intros : ~30 points de score pour « solo » contre ~2 pour le début de vidéo. Le décodage
 ne corrige pas un réseau aussi sûr de lui sans règle forcée (retirer les solos de moins de ~40 s au début : 43 → 37).
 
-**Piste modèle, à entraîner** :
+**Piste modèle, testée (non concluante, voir le résumé en haut)** :
 - modalité **`pos`** (commit de `bigru-boundary`, jamais évaluée) : 4 valeurs par fenêtre, distance au début et à la
   fin de la vidéo sur 30 s et 120 s, calculées sur la vidéo entière (justes aussi dans un extrait) ;
 - **extraits qui commencent au début** (`train.start_crop_p`, `--start-crop-p`) : 25 % des extraits d'entraînement
@@ -568,38 +599,20 @@ intro/solo), 9 isolées (p(solo) 0,52 à 0,83 : peut-être des solos non annoté
   sur 7 (basse courte prise pour le sax chez Sade, synthé pris pour une guitare chez Deep Purple, clarinette pour
   des cuivres...) : couper au changement d'instrument prédit ne récupérerait presque rien.
 
-### Piste « frontières » (branche `bigru-frontieres`, à entraîner)
+### Piste « frontières » : négative, code retiré
 
-**Constat.** Sur les 104 paires de solos consécutifs du dev, 22 sont collées (aucun trou), et **11 ont un trou de
-moins de 2 s, entièrement ignoré à l'entraînement** (marge de ±1 s autour de chaque borne, pour des timecodes
-approximatifs) : le modèle n'apprend jamais qu'il y a une coupure. Dans les trous plus longs, il reste souvent sûr
-qu'un solo continue (p(solo) 0,8 à 0,97 dans 8 trous sur 13).
-
-**Changement, à l'entraînement seulement** (`--gap-weight W`, `train.gap_weight`, 1 = comme avant) :
-1. dans un trou de moins de 2 × la marge entre deux solos, la **fenêtre du milieu** est gardée dans la loss (label
-   « pas solo ») ;
-2. les fenêtres **hors solo à moins de 10 s d'un solo** (`--gap-near-s`) pèsent **W fois plus** dans la loss solo :
-   trous entre deux solos et débordements avant / après. Le modèle est plus puni quand il prolonge un solo ou en
-   fusionne deux.
-
-La **validation ne change pas** (mêmes labels, même masque, sans poids) : choix de l'époque, réglage du décodage et
-scores restent comparables à la base. Les solos **collés** (22 paires) ne sont pas visés : sans trou, seul un
-changement de soliste les sépare.
-
-```powershell
-.\scripts\train_frontieres.ps1                       # 6 runs : base et gapw3, graines 1-3, puis diagnostics + comparaison
-.\scripts\train_frontieres.ps1 -Folds 0,1 -MaxEpochs 1 -Suffix _essai -Only 1,2   # essai rapide avant
-```
-```bash
-./scripts/train_frontieres.sh                        # macOS / Linux ; ./scripts/train_frontieres.sh 2 4 6 si la base est faite
-```
-Résultat : `outputs/logs/frontieres_compare.log`. À juger d'abord sur les **solos fusionnés, mal découpés et
-fausses alarmes qui touchent un solo** (lignes « Erreurs de frontières »), puis sur le F1 moyen.
+Garder dans la loss le centre des trous courts entre deux solos et peser ×3 les fenêtres hors solo à moins de 10 s
+d'un solo (`--gap-weight`, branche `bigru-frontieres`). Graine 1 : F1 inst semi-HMM 0,581 → 0,578, solos fusionnés
+36 → 41 (le but était de les réduire). Le code a été retiré de main ; il reste sur la branche.
 
 **Attention** : les chiffres de validation sont un peu optimistes (le seuil et l'arrêt sont choisis sur la
 validation). Le chiffre honnête est celui du test, à calculer une seule fois, quand tous les choix sont faits.
 
-### Piste TCN : remplacer le BiGRU par des convolutions temporelles (prête, pas encore lancée)
+### Piste TCN : remplacer le BiGRU par des convolutions temporelles (à égalité, gardée en option)
+
+**Résultat (3 graines, `outputs/logs/tcn_comparison.txt`)** : semi-HMM 0,590 ± 0,025 contre 0,607 ± 0,017 pour le
+BiGRU, règles 0,572 ± 0,029 contre 0,546 ± 0,016, AP 0,832 contre 0,833. Les écarts sont dans le bruit et le TCN
+n'est pas plus stable. Le BiGRU reste le modèle par défaut.
 
 **Pourquoi** : la lecture du temps compte (la régression logistique sans modèle temporel plafonne à 0,487 de F1 avec
 instrument, contre 0,585 pour le BiGRU, anciennes annotations). Le problème actuel est surtout l'**instabilité** : le
