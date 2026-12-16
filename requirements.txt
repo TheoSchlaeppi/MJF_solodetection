@@ -5,12 +5,19 @@ torchaudio
 transformers>=4.38,<5   # MERT's code does not return hidden_states with transformers 5
 nnAudio          # required by the remote MERT-v1 code
 librosa          # audio loading + resampling
+scipy            # metrics (evaluation/metrics.py)
+scikit-learn     # logistic-regression baseline (also brings joblib)
+matplotlib       # result figures (scripts/plot_results.py)
 pytest
 
 # --- Video: YOLO-Pose + ByteTrack, cuts, CLIP (features/video/) ---
-ultralytics>=8.4,<9   # YOLO-Pose, ByteTrack / BoT-SORT, YOLO-World
+ultralytics>=8.4,<9   # YOLO-Pose, ByteTrack / BoT-SORT
 opencv-python         # video reading
 lap>=0.5.12           # track association (ByteTrack)
 tqdm
 pillow
-clip @ git+https://github.com/ultralytics/CLIP.git   # CLIP: classify musicians, YOLO-World vocabulary
+clip @ git+https://github.com/ultralytics/CLIP.git   # CLIP: classify musicians
+
+# --- Optional: Tiny Desk candidate list (scripts/tinydesk_candidates.py) ---
+# yt-dlp      # lists the channel's titles and durations, no download
+# requests    # MusicBrainz tags

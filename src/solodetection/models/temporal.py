@@ -83,4 +83,4 @@ def build_temporal(kind: str, in_dim: int, hidden: int, layers: int, dropout: fl
     if kind == "tcn":
         c = {**TCN_DEFAULTS, **(tcn or {})}
         return TCN(in_dim, int(c["tcn_channels"]), int(c["tcn_kernel"]), tuple(c["tcn_dilations"]), dropout)
-    raise ValueError(f"model.temporal = {kind!r} inconnu (possibles : {TEMPORAL})")
+    raise ValueError(f"model.temporal = {kind!r} unknown (possible: {TEMPORAL})")

@@ -1,23 +1,18 @@
 # All data: paths are relative to $MJF_DATA_ROOT (outside the repo).
 data:
   videos_dir: raw/video
-  audio_dir: raw/audio   # unused: the .mp4.wav files hold unreadable AAC, audio is read from the videos
-  annotations_csv: raw/solos_timecodes_split.csv   # colonnes split/fold (scripts/make_splits.ps1)
+  annotations_csv: raw/solos_timecodes_split.csv   # with the split/fold columns (scripts/make_splits.ps1)
   features_dir: features
   video_features: video_v2   # subfolder of the 24 raw video features (corrected speeds)
   window_s: 0.5
 
 audio:
-  mert: true
   mert_model: m-a-p/MERT-v1-95M   # or m-a-p/MERT-v1-330M
   mert_revision: 12af15fef9d0ac838c3f475bfbbf26d2060dd4f5   # pinned HF commit (null = latest version)
-  panns: true
   panns_context_s: 2.0   # clip seen by Cnn14 around each 0.5 s window
 
 video:
-  fps: 10
-  pose_tracking: true
-  yolo_world: false
+  fps: 10   # frames analysed per second (YOLO-Pose + tracking)
 
 model:
   temporal: bigru   # bigru | tcn (models/temporal.py) ; scripts/train.py --temporal tcn
@@ -36,7 +31,6 @@ train:
   batch_size: 16
   steps_per_epoch: 50
   max_epochs: 150
-  select_on: loss      # best epoch chosen on: loss | ap (p(solo)) | ap_inst (+ instrument). ap tested: worse
   patience: 20         # stop if this criterion has not improved for 20 epochs
   lr: 0.001
   weight_decay: 0.01

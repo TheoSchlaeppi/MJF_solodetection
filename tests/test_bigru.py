@@ -194,12 +194,11 @@ def test_training_learns_and_checkpoint_roundtrip(tmp_path):
     val_seqs = [fake_seq(80, 100 + s, solo=(20, 50), fam=s % 2) for s in range(2)]
     m = make_model(dropout=0.0, modality_p=0.0)
     info = train(m, train_seqs, val_seqs, {"crop_s": 30, "batch_size": 8, "steps_per_epoch": 10,
-                                           "max_epochs": 15, "patience": 15, "lr": 3e-3, "select_on": "ap"},
+                                           "max_epochs": 15, "patience": 15, "lr": 3e-3},
                  "cpu", log=lambda *_: None)
     hist = info["history"]
-    assert info["select_on"] == "ap"
     best = hist[info["best_epoch"] - 1]
-    assert best["val_ap"] == max(h["val_ap"] for h in hist[: info["best_epoch"]])   # kept epoch = best AP
+    assert best["val_loss"] <= min(h["val_loss"] for h in hist) + 1e-4               # kept epoch = lowest val loss
     assert best["val_ap"] > 0.9 and 0 <= best["val_inst_bacc"] <= 1
     ps, pi = predict(m, val_seqs[0], "cpu")
     assert ps[25:45].mean() > ps[60:].mean() + 0.3                      # the solo stands out
@@ -210,10 +209,10 @@ def test_training_learns_and_checkpoint_roundtrip(tmp_path):
     assert np.allclose(predict(m2, val_seqs[0], "cpu")[0], ps, atol=1e-6)
 
 
-def test_selection_on_loss_still_available():
+def test_best_epoch_is_chosen_on_validation_loss():
     seqs = [fake_seq(60, s) for s in range(3)]
     info = train(make_model(), seqs, seqs[:1], {"crop_s": 20, "batch_size": 4, "steps_per_epoch": 2,
-                                                "max_epochs": 3, "select_on": "loss"}, "cpu", log=lambda *_: None)
+                                                "max_epochs": 3}, "cpu", log=lambda *_: None)
     hist = info["history"]
     assert info["best_score"] == -min(h["val_loss"] for h in hist)
 

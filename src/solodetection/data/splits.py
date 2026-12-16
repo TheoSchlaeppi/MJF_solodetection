@@ -29,7 +29,7 @@ def split_recordings(
     if unknown:
         raise ValueError(f"Unknown split values: {unknown}")
     if val_fold is not None and val_fold not in dev_folds(recs):
-        raise ValueError(f"Fold {val_fold} absent (folds : {dev_folds(recs)})")
+        raise ValueError(f"Fold {val_fold} not found (folds: {dev_folds(recs)})")
     out = {"train": [], "val": [], "test": []}
     for r in recs:
         if r.split == "exclu":

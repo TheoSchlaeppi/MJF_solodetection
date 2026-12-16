@@ -27,7 +27,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
-from collections import Counter, defaultdict
+from collections import Counter
 from dataclasses import replace
 from pathlib import Path
 
@@ -116,7 +116,7 @@ def main() -> int:
     run = Path(args.run)
     rep_file = run / "semihmm_report.json"
     if not rep_file.exists():
-        raise SystemExit(f"{rep_file} absent : lancer d'abord scripts/eval_semihmm.py --run {run}")
+        raise SystemExit(f"{rep_file} missing: run scripts/eval_semihmm.py --run {run} first")
     rep = json.loads(rep_file.read_text(encoding="utf-8"))
     params = {int(f): SemiHMMParams(**v) for f, v in rep["semi_hmm"]["nested_params"].items()}
     items = load_items(run)

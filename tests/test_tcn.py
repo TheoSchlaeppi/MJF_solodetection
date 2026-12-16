@@ -89,7 +89,7 @@ def test_tcn_learns_and_checkpoint_roundtrip(tmp_path):
     val_seqs = [fake_seq(80, 100 + s, solo=(20, 50), fam=s % 2) for s in range(2)]
     m = make_tcn(dropout=0.0, modality_p=0.0)
     info = train(m, train_seqs, val_seqs, {"crop_s": 30, "batch_size": 8, "steps_per_epoch": 10,
-                                           "max_epochs": 15, "patience": 15, "lr": 3e-3, "select_on": "ap"},
+                                           "max_epochs": 15, "patience": 15, "lr": 3e-3},
                  "cpu", log=lambda *_: None)
     assert info["history"][info["best_epoch"] - 1]["val_ap"] > 0.9
     ps, _ = predict(m, val_seqs[0], "cpu")

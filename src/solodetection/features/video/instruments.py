@@ -1,10 +1,8 @@
-"""(Optional) Instrument recognition on video: YOLO-World vocabulary and CLIP classification of a person.
+"""(Optional) Instrument recognition on video: CLIP zero-shot classification of a person (the `inst_*` video
+features).
 
-YOLO-World is an "open-vocabulary" detector: it is given words ("saxophone", "drum kit"...) and looks
-for these objects in the image, without retraining.
-
-This module defines the vocabulary (instrument families -> keywords), loads the model, and classifies
-the main person with CLIP zero-shot (the `inst_*` video features).
+YOLO-World (an open-vocabulary object detector) was tried first and dropped: it mistook a flute for a guitar and a
+sampler for a piano. CLIP judges the whole musician (posture, hands, instrument), not only the object.
 """
 
 from __future__ import annotations
@@ -13,45 +11,9 @@ from pathlib import Path
 
 import numpy as np
 
-# Family -> keywords given to YOLO-World (in English: the language of CLIP).
-# Several words per family: YOLO-World recognizes some terms better than others.
-# Families aligned with those planned for the features (6 families + "autre").
-INSTRUMENT_PROMPTS: dict[str, tuple[str, ...]] = {
-    "saxophone": ("saxophone",),
-    "cuivres":   ("trumpet", "trombone", "flugelhorn"),
-    "guitare":   ("electric guitar", "acoustic guitar"),
-    "basse":     ("bass guitar", "double bass"),
-    "claviers":  ("piano", "keyboard", "organ", "synthesizer", "sampler", "drum machine"),
-    "batterie":  ("drum kit", "cymbal", "conga drum"),
-    # No "microphone": it took the double bass scroll for a mic.
-    "autre":     ("transverse flute", "violin", "harmonica"),
-}
-
-DEFAULT_WORLD_MODEL = "yolov8s-worldv2.pt"
-
-
-def prompt_list() -> list[str]:
-    """All keywords, in a fixed order (the index = the YOLO-World class)."""
-    return [p for prompts in INSTRUMENT_PROMPTS.values() for p in prompts]
-
-
-def prompt_to_family() -> dict[str, str]:
-    return {p: fam for fam, prompts in INSTRUMENT_PROMPTS.items() for p in prompts}
-
-
-def load_world_model(model_name: str = DEFAULT_WORLD_MODEL, prompts: list[str] | None = None):
-    """Loads YOLO-World and sets its vocabulary (computes the CLIP text embeddings once)."""
-    from ultralytics import YOLOWorld
-
-    model = YOLOWorld(model_name)
-    model.set_classes(prompts or prompt_list())
-    return model
-
-
 # --- Classifying the whole musician with CLIP ------------------------------------------
-# YOLO-World looks for the instrument OBJECT: a thin flute at low resolution escapes it.
-# Here each person is cropped and CLIP is asked "what is this musician playing?": it judges
-# the whole (posture, hands at the mouth, instrument scale), not only the object.
+# Each person is cropped and CLIP is asked "what is this musician playing?": it judges the whole
+# (posture, hands at the mouth, instrument scale), so a thin flute at low resolution is not missed.
 # Label -> (family, sentences describing the scene). Several sentences per label = more robust.
 MUSICIAN_LABELS: dict[str, tuple[str, tuple[str, ...]]] = {
     "flute":         ("autre",     ("a musician playing the flute", "a flutist playing a transverse flute")),
@@ -71,7 +33,7 @@ MUSICIAN_LABELS: dict[str, tuple[str, tuple[str, ...]]] = {
     "no instrument": ("aucun",     ("a person standing on stage", "a person in the audience")),
 }
 
-CLIP_MODEL = "ViT-B/32"  # same model as the one downloaded for YOLO-World (weights/clip)
+CLIP_MODEL = "ViT-B/32"   # weights downloaded to weights/clip
 
 
 class MusicianClassifier:

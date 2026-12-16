@@ -50,7 +50,7 @@ class Ensemble:
         self.decoder, self.prior = decoder, None
         if decoder == "semi_hmm":
             if not hmm_path.exists():
-                raise FileNotFoundError(f"{hmm_path} absent (lancer scripts/eval_semihmm.py --run {self.run_dir})")
+                raise FileNotFoundError(f"{hmm_path} missing (run scripts/eval_semihmm.py --run {self.run_dir})")
             self.params, self.prior = load_semi_hmm(hmm_path)
         elif params_path.exists():
             self.params = DecodeParams(**json.loads(params_path.read_text(encoding="utf-8")))

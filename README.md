@@ -59,7 +59,7 @@ baselines. The code of every other experiment was removed; the "Where" column gi
 | Semi-HMM decoding instead of the rules | +0.03 to +0.05 on 2 trainings | **kept** (default decoding) | `inference/semi_hmm.py` |
 | `panns_ctx` modality (contrast to the song, voice) | 0.537 → 0.542 after re-decoding, below the base | not kept, code removed | `bcb9e4e` |
 | Audio normalized per song (`--song-norm`) | 0.534 vs 0.585 | not kept, code removed | `bcb9e4e` |
-| Model chosen on AP instead of the loss | AP 0.790 → 0.816 but F1 0.585 → 0.535 | not kept | `train.select_on` |
+| Model chosen on AP instead of the loss | AP 0.790 → 0.816 but F1 0.585 → 0.535 | not kept, code removed | `f315eaf` |
 | Video removed at inference | without video: 0.635 → 0.585, drop in 5 folds out of 5 | video helps; two separate models: dropped | `4a0d398` |
 | Intros: `pos` modality + 25 % of clips at the start, 3 seeds | 0.589 ± 0.004 (rules +0.02); intros taken 8.7 vs 8 on average | inconclusive, code removed | `bcb9e4e` |
 | Intro/solo scoring rule (prediction at the start that touches no solo) | +0.02 (0.635 → 0.654) | **kept** as a 2nd score, next to the strict one | `evaluation/metrics.py` |
@@ -443,7 +443,7 @@ bass (including double bass), drums (including percussion), other (flute, violin
 **Training** (`training/trainer.py`): random 2 min clips, validation on whole videos.
 Loss = BCE(solo) on unmasked windows + 0.5 × CE(instrument) on solo windows, with class
 weights ∝ 1/√frequency (65 guitars vs 4 flutes). AdamW, stop after 20 epochs without validation progress.
-The best epoch is chosen on the validation loss (`train.select_on`). Tried: choosing it on the AP of
+The best epoch is chosen on the validation loss. Tried (option `train.select_on`, removed since, in `f315eaf`): choosing it on the AP of
 p(solo) improves window AP (0.790 → 0.816) but hurts the F1 of solos with instrument (0.585 → 0.535).
 
 **Decoding** (`inference/postprocess.py`): smoothing of p(solo), **hysteresis** threshold, short gaps filled, short

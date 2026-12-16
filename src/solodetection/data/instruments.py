@@ -15,7 +15,7 @@ _RULES = (
     ("guitar", "guitare"),
     ("piano", "claviers"), ("synth", "claviers"), ("orgue", "claviers"), ("clavier", "claviers"),
     ("trompette", "cuivres"), ("trombone", "cuivres"), ("bugle", "cuivres"), ("cuivre", "cuivres"),
-    ("basse", "basse"),  # couvre aussi « contrebasse »
+    ("basse", "basse"),  # also covers "contrebasse" (double bass)
     ("batterie", "batterie"), ("percussion", "batterie"), ("conga", "batterie"),
 )
 

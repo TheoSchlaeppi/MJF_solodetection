@@ -5,14 +5,9 @@ Loss = BCE(solo) on the unmasked windows
        with class weights ∝ 1/√frequency (65 guitars vs 4 flutes).
 Training on random crops of `crop_s` seconds; validation on whole videos.
 
-Choice of the best epoch (`select_on`):
-  loss     (default) validation loss.
-  ap       average precision of p(solo) on the validation windows.
-  ap_inst  mean of the AP and the instrument accuracy (solo windows, class-balanced).
-Tried in cross-validation (5 folds): `ap` improves the window AP (0.790 -> 0.816) but degrades the
-solo F1 with instrument (0.585 -> 0.535): classifying windows is not enough to cut solos well, and the
-instrument is not looked at. Hence `loss` by default.
-Stops when this criterion has not improved for `patience` epochs; the best epoch is kept.
+The best epoch is the one with the lowest validation loss (without validation: the train loss). Choosing it on
+the AP of p(solo) instead was tried and dropped (README). Stops when the loss has not improved for `patience`
+epochs; the best epoch is kept.
 """
 
 from __future__ import annotations
@@ -32,9 +27,7 @@ from solodetection.models import SoloDetector
 DEFAULT_TRAIN = {
     "crop_s": 120.0, "batch_size": 16, "steps_per_epoch": 50, "max_epochs": 150, "patience": 20,
     "lr": 1e-3, "weight_decay": 1e-2, "inst_loss_weight": 0.5, "grad_clip": 1.0, "seed": 42,
-    "select_on": "loss",
 }
-SELECT_ON = ("ap", "ap_inst", "loss")
 
 
 def to_torch(batch: dict, device) -> dict:
@@ -102,12 +95,7 @@ def evaluate_val(model, seqs: list[Sequence], cw, inst_w: float, device) -> dict
     ap = average_precision(P[M], Y[M])
     inst_bacc = float(np.mean(recalls)) if recalls else float("nan")
     return {"loss": tot / max(n, 1), **{k: v / max(n, 1) for k, v in parts.items()},
-            "ap": ap, "inst_bacc": inst_bacc, "ap_inst": (ap + inst_bacc) / 2}
-
-
-def selection_score(val: dict, select_on: str) -> float:
-    """Larger = better."""
-    return -val["loss"] if select_on == "loss" else val[select_on]
+            "ap": ap, "inst_bacc": inst_bacc}
 
 
 def train(model: SoloDetector, train_seqs: list[Sequence], val_seqs: list[Sequence], tcfg: dict,
@@ -121,9 +109,6 @@ def train(model: SoloDetector, train_seqs: list[Sequence], val_seqs: list[Sequen
     cw = torch.tensor(class_weights(train_seqs, K), dtype=torch.float32, device=device)
     opt = torch.optim.AdamW(model.parameters(), lr=c["lr"], weight_decay=c["weight_decay"])
     crop = max(1, int(round(c["crop_s"] / window_s)))
-    select_on = c["select_on"] if val_seqs else "loss"   # without validation: the train loss
-    if select_on not in SELECT_ON:
-        raise ValueError(f"select_on = {select_on!r} inconnu (possibles : {SELECT_ON})")
 
     history, best, best_state, best_epoch, bad = [], -float("inf"), None, 0, 0
     for epoch in range(1, int(c["max_epochs"]) + 1):
@@ -141,7 +126,7 @@ def train(model: SoloDetector, train_seqs: list[Sequence], val_seqs: list[Sequen
         val = (evaluate_val(model, val_seqs, cw, c["inst_loss_weight"], device) if val_seqs
                else {"loss": float(np.mean(tr))})
         history.append({"epoch": epoch, "train_loss": float(np.mean(tr)), **{f"val_{k}": v for k, v in val.items()}})
-        score = selection_score(val, select_on)
+        score = -val["loss"]
         improved = score > best + 1e-4
         if improved:
             best, best_state, best_epoch, bad = score, copy.deepcopy(model.state_dict()), epoch, 0
@@ -156,8 +141,7 @@ def train(model: SoloDetector, train_seqs: list[Sequence], val_seqs: list[Sequen
             break
     if best_state is not None:
         model.load_state_dict(best_state)
-    return {"history": history, "best_epoch": best_epoch, "select_on": select_on,
-            "best_score": best, "train_cfg": c}
+    return {"history": history, "best_epoch": best_epoch, "best_score": best, "train_cfg": c}
 
 
 def save_checkpoint(path: Path, model: SoloDetector, **extra) -> None:
