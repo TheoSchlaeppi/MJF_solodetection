@@ -1,4 +1,4 @@
-"""Modèle complet : projections + Modality Dropout + concaténation + BiGRU + 2 têtes.
+"""Modèle complet : projections + Modality Dropout + concaténation + BiGRU (ou TCN) + 2 têtes.
 
     mert  (B,T,13,768) -> LayerMix -> Projection ─┐
     panns (B,T,2048)   -> Projection ─────────────┼─ concat -> BiGRU -> tête solo        (B,T)    logit
@@ -8,6 +8,7 @@
 
 La tête instrument n'est entraînée que sur les fenêtres de solo : elle répond à « SI c'est un solo,
 quel instrument ? ». Une modalité absente (None) est remplacée par des zéros, comme au Modality Dropout.
+Le modèle temporel est choisi par `temporal` ("bigru" par défaut, "tcn" : voir models/temporal.py).
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from torch import nn
 
 from .modality_dropout import modality_dropout
 from .projection import LayerMix, Projection
-from .temporal import BiGRU
+from .temporal import TCN_DEFAULTS, build_temporal
 
 INPUT_DIMS = {"mert": 768, "panns": 2048, "video": 38, "panns_ctx": 21, "pos": 4}
 # Déjà à l'échelle (z-scores, probabilités, positions dans [0, 1]) : pas de LayerNorm d'entrée. Pour pos
@@ -28,7 +29,8 @@ NO_INPUT_NORM = {"panns_ctx", "pos"}
 class SoloDetector(nn.Module):
     def __init__(self, modalities, n_instruments: int, input_dims: dict | None = None, mert_layers: int = 13,
                  proj_dim: int = 64, hidden: int = 64, layers: int = 2, dropout: float = 0.3,
-                 modality_p: float = 0.3):
+                 modality_p: float = 0.3, temporal: str = "bigru", tcn_channels: int | None = None,
+                 tcn_kernel: int | None = None, tcn_dilations=None):
         super().__init__()
         dims = {**INPUT_DIMS, **(input_dims or {})}
         self.modalities = list(modalities)
@@ -37,7 +39,13 @@ class SoloDetector(nn.Module):
         self.mix = LayerMix(mert_layers, dims["mert"]) if "mert" in self.modalities else None
         self.proj = nn.ModuleDict({m: Projection(dims[m], proj_dim, dropout, norm=m not in NO_INPUT_NORM)
                                    for m in self.modalities})
-        self.temporal = BiGRU(proj_dim * len(self.modalities), hidden, layers, dropout)
+        self.temporal_kind = temporal
+        self.tcn_cfg = {k: v for k, v in (("tcn_channels", tcn_channels), ("tcn_kernel", tcn_kernel),
+                                           ("tcn_dilations", tcn_dilations)) if v is not None}
+        self.tcn_cfg = {**TCN_DEFAULTS, **self.tcn_cfg} if temporal == "tcn" else {}
+        self.hidden, self.layers = hidden, layers
+        self.temporal = build_temporal(temporal, proj_dim * len(self.modalities), hidden, layers, dropout,
+                                       self.tcn_cfg)
         self.drop = nn.Dropout(dropout)
         self.solo_head = nn.Linear(self.temporal.out_dim, 1)
         self.inst_head = nn.Linear(self.temporal.out_dim, n_instruments)
@@ -63,7 +71,9 @@ class SoloDetector(nn.Module):
         return {
             "modalities": self.modalities, "n_instruments": self.inst_head.out_features,
             "mert_layers": self.mix.logits.numel() if self.mix is not None else 13,
-            "proj_dim": self.proj_dim, "hidden": self.temporal.gru.hidden_size,
-            "layers": self.temporal.gru.num_layers, "dropout": self.drop.p, "modality_p": self.modality_p,
+            "proj_dim": self.proj_dim, "hidden": self.hidden,
+            "layers": self.layers, "dropout": self.drop.p, "modality_p": self.modality_p,
             "input_dims": {m: self.proj[m].net[2].in_features for m in self.modalities},
+            "temporal": self.temporal_kind,
+            **{k: list(v) if k == "tcn_dilations" else v for k, v in self.tcn_cfg.items()},
         }

@@ -14,6 +14,7 @@ Exemples (depuis la racine du repo) :
     .venv\\Scripts\\python.exe scripts/train.py                          # fold du config (val_fold)
     .venv\\Scripts\\python.exe scripts/train.py --folds all              # 5 folds = modèle final (ensemble)
     .venv\\Scripts\\python.exe scripts/train.py --folds all --modalities mert,panns --name audio_seul
+    .venv\\Scripts\\python.exe scripts/train.py --folds all --modalities mert,panns,video --temporal tcn --seed 1
 """
 
 from __future__ import annotations
@@ -42,6 +43,7 @@ from solodetection.features.store import load_features  # noqa: E402
 from solodetection.inference.postprocess import tune_params  # noqa: E402
 from solodetection.inference.semi_hmm import PARAMS_FILE  # noqa: E402
 from solodetection.models import SoloDetector  # noqa: E402
+from solodetection.models.temporal import TCN_DEFAULTS, TEMPORAL  # noqa: E402
 from solodetection.training.trainer import predict, save_checkpoint, train  # noqa: E402
 from solodetection.utils.config import load_config  # noqa: E402
 from solodetection.utils.paths import feature_file, features_root, repo_path  # noqa: E402
@@ -69,6 +71,8 @@ def main() -> int:
                    else "mps" if torch.backends.mps.is_available() else "cpu", help="défaut : cuda, sinon mps (Mac), sinon cpu")
     p.add_argument("--song-norm", action="store_true",
                    help="MERT et PANNs centrés-réduits par vidéo (défaut : data.song_norm du config)")
+    p.add_argument("--temporal", default=None, choices=TEMPORAL,
+                   help="modèle temporel : bigru | tcn (défaut : model.temporal du config). Préfixe du nom du run")
     p.add_argument("--max-epochs", type=int, default=None, help="remplace train.max_epochs (ex. 2 pour tester)")
     p.add_argument("--seed", type=int, default=None,
                    help="graine : tirage des extraits, dropout ET poids initiaux du modèle (défaut : train.seed du "
@@ -96,7 +100,8 @@ def main() -> int:
     video_input = cfg["data"].get("video_features", "video_v2")
     margin = float(tcfg.get("ignore_margin_s", 1.0))
     song_norm = args.song_norm or bool(cfg["data"].get("song_norm", False))
-    run_dir = repo_path("outputs/runs") / (args.name or "bigru_" + "_".join(mods) + ("_songnorm" if song_norm else "")
+    temporal = args.temporal or mcfg.get("temporal", "bigru")
+    run_dir = repo_path("outputs/runs") / (args.name or f"{temporal}_" + "_".join(mods) + ("_songnorm" if song_norm else "")
                                            + (f"_start{round(100 * start_p)}" if start_p > 0 else "")
                                            + (f"_seed{args.seed}" if args.seed is not None else ""))
 
@@ -106,7 +111,7 @@ def main() -> int:
     feat_dir = features_root(cfg["data"]["features_dir"])
     (run_dir / PARAMS_FILE).unlink(missing_ok=True)   # réglages d'un entraînement précédent : plus valables
 
-    print(f"Run {run_dir.name} | modalités {mods} | song_norm {song_norm} | extraits au début {start_p:.0%} | "
+    print(f"Run {run_dir.name} | {temporal} | modalités {mods} | song_norm {song_norm} | extraits au début {start_p:.0%} | "
           f"folds {folds} | device {args.device}")
     print(f"Chargement des features de {len(dev)} vidéos de dev depuis {feat_dir} ...")
     t0 = time.time()
@@ -131,7 +136,8 @@ def main() -> int:
 
         model = SoloDetector(mods, len(FAMILIES), proj_dim=mcfg.get("proj_dim", 64), hidden=mcfg.get("hidden", 64),
                              layers=mcfg.get("layers", 2), dropout=mcfg.get("dropout", 0.3),
-                             modality_p=mcfg.get("modality_dropout", 0.3))
+                             modality_p=mcfg.get("modality_dropout", 0.3), temporal=temporal,
+                             **{k: mcfg[k] for k in TCN_DEFAULTS if k in mcfg})
         info = train(model, seqs["train"], seqs["val"], tcfg, args.device, window_s)
 
         preds = [(s, *predict(model, s, args.device)) for s in seqs["val"]]

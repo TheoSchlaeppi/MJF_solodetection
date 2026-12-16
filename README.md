@@ -315,7 +315,7 @@ ou le nom d'une vidéo du dataset, et écrit `outputs/predictions/<vidéo>.json`
 | MERT | moyenne pondérée **apprise** des 13 couches (chaque couche normalisée) | la meilleure couche n'est pas connue d'avance ; les poids appris sont dans `report.json` |
 | Projections | une par modalité, LayerNorm → Linear → 64 valeurs | échelles comparables, pas de statistiques à calculer pour l'audio |
 | Modality Dropout | chaque modalité masquée avec p = 0,3 par extrait (au moins une gardée) | robustesse aux vidéos floues ; permet de prédire sans vidéo |
-| BiGRU | 2 couches, 64 par direction, séquences « packées » | voit avant et après chaque instant ; le padding ne fausse pas le sens arrière |
+| BiGRU | 2 couches, 64 par direction, séquences « packées » | voit avant et après chaque instant ; le padding ne fausse pas le sens arrière. Alternative en test : TCN (voir « Piste TCN » plus bas) |
 | 2 têtes | p(solo) par fenêtre + p(instrument) par fenêtre | la tête instrument n'apprend que sur les fenêtres de solo : « si c'est un solo, lequel ? » |
 
 **Modalité `panns_ctx`** (`features/audio/context.py`, 21 valeurs, calculées au chargement depuis les probas PANNs
@@ -598,6 +598,56 @@ fausses alarmes qui touchent un solo** (lignes « Erreurs de frontières »), pu
 
 **Attention** : les chiffres de validation sont un peu optimistes (le seuil et l'arrêt sont choisis sur la
 validation). Le chiffre honnête est celui du test, à calculer une seule fois, quand tous les choix sont faits.
+
+### Piste TCN : remplacer le BiGRU par des convolutions temporelles (prête, pas encore lancée)
+
+**Pourquoi** : la lecture du temps compte (la régression logistique sans modèle temporel plafonne à 0,487 de F1 avec
+instrument, contre 0,585 pour le BiGRU, anciennes annotations). Le problème actuel est surtout l'**instabilité** : le
+même BiGRU réentraîné varie de 0,08 à 0,11 en F1. Un TCN (*temporal convolutional network*) est le modèle courant en
+détection d'événements sonores. Sans récurrence, il s'entraîne en général de façon plus stable, et la portée de son
+contexte est fixée d'avance au lieu d'être apprise.
+
+**Modèle** (`models/temporal.py`, `model.temporal: tcn` ou `--temporal tcn`) : le reste du modèle ne change pas
+(projections, Modality Dropout, 2 têtes), seul le BiGRU est remplacé.
+
+| Élément | Choix | Pourquoi |
+|---|---|---|
+| Blocs | 6 blocs résiduels : LayerNorm → convolution 1D (noyau 3) → GELU → dropout, + entrée | chaque bloc ajoute du contexte sans abîmer ce que voient les précédents |
+| Dilatations | 1, 2, 4, 8, 16, 32 (`tcn_dilations`) | chaque fenêtre voit 127 fenêtres, soit **±31,5 s** : un solo dure ~1 min |
+| Convolutions centrées | pas causales | comme le BiGRU, voit avant et après (retard de 1-3 s du réalisateur) |
+| Largeur | 96 canaux (`tcn_channels`) | ~186 000 paramètres pour la partie temporelle, comme le BiGRU (~174 000) : la comparaison ne mesure pas un effet de taille |
+| Padding | remis à zéro avant chaque bloc | un extrait paddé dans un batch donne le même résultat que seul (testé) |
+
+Les anciens checkpoints (sans clé `temporal`) se rechargent en BiGRU. Le nom du run commence par `tcn_` au lieu de
+`bigru_`. `--seed` et `scripts/compare_runs.py` sont repris tels quels de la branche `bigru-songcenter`.
+
+**Comparaison à lancer** : 3 graines par modèle, mêmes modalités, puis comparer les moyennes. Durée mesurée sur CPU
+(torch sans CUDA) : ~26 s par époque pour le TCN, ~50 s pour le BiGRU. Avec un arrêt vers 25-35 époques, compter
+~1 h par run de 5 folds pour le TCN, ~2 h pour le BiGRU, soit ~9 h pour les 6 runs. Beaucoup moins sur GPU.
+
+Tout est dans `scripts/run_tcn_comparison.sh` : les 6 runs, puis le tableau de `compare_runs.py`
+(`outputs/logs/tcn_comparison.txt`). Le script vérifie d'abord les features et fait 1 époque par modèle (quelques
+minutes). Il reprend où il s'était arrêté (un run fini est sauté) et empêche le Mac de se mettre en veille.
+
+**Lancer sur un Mac (Apple Silicon)** : `train.py` prend d'office le GPU Apple (`mps`) quand il n'y a pas de CUDA.
+Seul l'entraînement tourne sur le Mac : il ne faut ni les vidéos ni `ultralytics`, seulement le cache de features.
+
+```bash
+git clone https://github.com/TheoSchlaeppi/MJF_solodetection.git && cd MJF_solodetection && git switch tcn
+python3 -m venv .venv && .venv/bin/pip install numpy scipy pyyaml tqdm scikit-learn torch pytest
+# copier data/features/ depuis la machine d'extraction : mert/MERT-v1-95M, panns/Cnn14, video_v2 (~2,1 Go)
+.venv/bin/python -m pytest -q tests/test_tcn.py tests/test_bigru.py
+CHECK_ONLY=1 ./scripts/run_tcn_comparison.sh     # vérification seule, quelques minutes
+./scripts/run_tcn_comparison.sh                  # les 6 runs + la comparaison
+DEVICE=cpu ./scripts/run_tcn_comparison.sh       # si le GPU Apple pose problème
+```
+
+Le GPU Apple n'a pas été testé (machine de développement sous Windows, sans MPS) : la vérification du début est là
+pour ça. `PYTORCH_ENABLE_MPS_FALLBACK=1` (posé par le script) fait passer sur le CPU une opération absente de MPS.
+
+À regarder : la moyenne du F1 avec instrument (semi-HMM, fold par fold), mais aussi son **écart-type entre graines**.
+Un TCN au même score moyen mais plus stable serait déjà un gain : les comparaisons suivantes deviendraient lisibles.
+Si le TCN gagne, on pourra essayer un contexte plus long (dilatation 64 : ±63,5 s).
 
 ## Pistes vidéo à discuter
 
