@@ -11,7 +11,12 @@ model averages 0.613 ± 0.027 over 3 seeds.
 
 **Data access**: the Montreux Jazz Festival videos are copyrighted and are not distributed with this repository. To
 obtain them, contact EPFL's [Cultural Heritage & Innovation Center](https://www.epfl.ch/research/domains/centre-innovation-patrimoines-culturels/),
-which runs the Montreux Jazz Digital Project.
+which runs the Montreux Jazz Digital Project. The videos, and the features derived from them (`MJF_DATA_ROOT/features`,
+about 3 GB), are covered by an agreement with the lab and are never shared without its approval: graders or other
+readers who want to rerun the pipeline can request the videos, or the feature cache, from the lab. The person-tracking
+cache (`features/pose/`, skeletons of everyone on screen) is never shared. What the repository does contain: the
+annotations (`annotations/`), and the 50 public YouTube videos used for training, whose YouTube identifiers are part
+of their keys (`YT_<id>`).
 
 **Similar project**: have a look at the **Jazz Structure Dataset (JSD)** (Balke et al., TISMIR 2022,
 [paper](https://doi.org/10.5334/tismir.131), [annotations and code](https://github.com/stefan-balke/jsd)): 340 jazz
