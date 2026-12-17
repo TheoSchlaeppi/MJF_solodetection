@@ -46,6 +46,7 @@ recordings annotated with their structure, solos and solo instruments. Our bound
     - [Removed experiments: Foote novelty, XGBoost judge, Demucs stems](#experiments-removed-from-the-code-foote-novelty-xgboost-judge-demucs-stems)
     - [Tracks never merged: video_rel, song-centred audio, musician identity](#tracks-never-merged-video_rel-song-centred-audio-musician-identity)
 14. [Future work](#future-work) — video features not tested yet
+15. [Authors](#authors) — who is behind each Git identity
 
 ## Reproduce the results
 
@@ -1007,3 +1008,12 @@ motion. Today, CLIP only sees the main person and only 15 probabilities are kept
 
 Cost: **partial re-extraction** (the frames are not kept), but **without YOLO**: the boxes of all
 the people are already in `features/pose/`. A CLIP-only pass at 2 frames/s, estimated at 20-40 min on GPU.
+
+## Authors
+
+Kevan Lam and Théo Schlaeppi (EPFL, CS-433). The commit history uses several Git identities for the same two people:
+
+| Git identity in the history | Author |
+|---|---|
+| `TheoSchlaeppi`, `Théo Schlaeppi` | Théo Schlaeppi |
+| `Kenneth Lam`, `julie` | Kevan Lam |
