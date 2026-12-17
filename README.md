@@ -11,10 +11,10 @@ model averages 0.613 ± 0.027 over 3 seeds.
 
 **Data access**: the Montreux Jazz Festival videos are copyrighted and are not distributed with this repository. To
 obtain them, contact EPFL's [Cultural Heritage & Innovation Center](https://www.epfl.ch/research/domains/centre-innovation-patrimoines-culturels/),
-which runs the Montreux Jazz Digital Project. The videos, and the features derived from them (`MJF_DATA_ROOT/features`,
-about 3 GB), are covered by an agreement with the lab and are never shared without its approval: graders or other
-readers who want to rerun the pipeline can request the videos, or the feature cache, from the lab. The person-tracking
-cache (`features/pose/`, skeletons of everyone on screen) is never shared. What the repository does contain: the
+which runs the Montreux Jazz Digital Project. The videos are covered by an agreement (NDA) with the lab: they must be
+requested from the lab, and we never share them. The features derived from them (MERT, PANNs and video features, about
+3 GB) can be requested from us: with them, the whole pipeline runs from training onwards, without the feature
+extraction. The person-tracking cache (`features/pose/`, skeletons of everyone on screen) is never shared. What the repository does contain: the
 annotations (`annotations/`), and the 50 public YouTube videos used for training, whose YouTube identifiers are part
 of their keys (`YT_<id>`).
 
@@ -63,8 +63,8 @@ uv pip install --python .venv\Scripts\python.exe --reinstall-package torch --rei
 **1. Point to the data.** The videos are not in the repository (see *Data access* above). Copy `.env.example` to
 `.env` and set `MJF_DATA_ROOT` to the folder that holds `raw/video/` (see [Data](#data)). The annotations and the
 split are versioned in `annotations/solos_timecodes_split.csv`; copy it to `$MJF_DATA_ROOT/raw/` (the feature
-extraction lists the videos from there). If you received the feature cache instead of the
-videos, unpack it into `data/features/` and skip step 2.
+extraction lists the videos from there). If you received the feature cache from us instead of
+the videos, unpack it into `data/features/` and skip step 2.
 
 **2. Extract the features** (about 2 h on one GPU; videos already done are skipped; see [Commands](#commands)):
 
