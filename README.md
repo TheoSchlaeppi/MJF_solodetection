@@ -57,7 +57,8 @@ uv pip install --python .venv\Scripts\python.exe --reinstall-package torch --rei
 
 **1. Point to the data.** The videos are not in the repository (see *Data access* above). Copy `.env.example` to
 `.env` and set `MJF_DATA_ROOT` to the folder that holds `raw/video/` (see [Data](#data)). The annotations and the
-split are versioned in `annotations/solos_timecodes_split.csv`. If you received the feature cache instead of the
+split are versioned in `annotations/solos_timecodes_split.csv`; copy it to `$MJF_DATA_ROOT/raw/` (the feature
+extraction lists the videos from there). If you received the feature cache instead of the
 videos, unpack it into `data/features/` and skip step 2.
 
 **2. Extract the features** (about 2 h on one GPU; videos already done are skipped; see [Commands](#commands)):
@@ -159,7 +160,7 @@ neighbor, 14 badly split), then short solos (< 30 s: 15 found out of 51) and 23 
 
 ## Data
 
-No data is versioned. Two locations, resolved by `src/solodetection/utils/paths.py`:
+No video and no feature is versioned; the annotations are, in `annotations/`. Two locations, resolved by `src/solodetection/utils/paths.py`:
 
 ```
 $MJF_DATA_ROOT/                     RAW data, always OUTSIDE the repo
@@ -225,8 +226,9 @@ an interesting source of training data for the solos the model misses most.
 
 `configs/default.yaml → split.val_fold` chooses the validation fold (`null` = all of dev in train).
 
-The code reads `$MJF_DATA_ROOT/raw/solos_timecodes_split.csv` (`data.annotations_csv`): after editing the CSV in
-`annotations/`, copy it to `raw/`.
+Training, baselines, decoding and evaluation read `annotations/solos_timecodes_split.csv` in the repository
+directly. The feature extraction lists the videos from `$MJF_DATA_ROOT/raw/solos_timecodes_split.csv`
+(`data.annotations_csv`): after editing the CSV in `annotations/`, copy it to `raw/`.
 
 ### Annotation notes
 
