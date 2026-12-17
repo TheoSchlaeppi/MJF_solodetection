@@ -1,7 +1,7 @@
 # MJF_solodetection
 
 CS-433 project: detect **when a solo starts and ends** in concert videos from the
-Montreux Jazz Festival (1970–2020).
+Montreux Jazz Festival (1972–2024).
 
 **Best result**: BiGRU on MERT + PANNs + video features, trained on the 76 dev videos plus 50 MJF videos found on
 YouTube, semi-HMM decoding. **On the held-out test set** (20 videos, 35 solos, evaluated once at the end): **F1 of
@@ -19,18 +19,19 @@ recordings annotated with their structure, solos and solo instruments. Our bound
 
 ## Contents
 
-1. [Overview](#overview)
-2. [What we tested (summary)](#what-we-tested-summary)
-3. [Data](#data) — locations, split, [annotation notes](#annotation-notes)
-4. [Audio features](#audio--featuresaudio)
-5. [Video features](#video--featuresvideo)
-6. [Feature files](#outputs)
-7. [Extraction commands](#commands)
-8. [Reference extraction environment](#reference-extraction-environment)
-9. [Repository structure](#structure)
-10. [Known limitations](#known-limitations)
-11. [Video feature processing](#video-feature-processing)
-12. [BiGRU model — solos + instrument](#bigru-model--solos--instrument) — training, decoding, semi-HMM, metrics, baselines
+1. [Reproduce the results](#reproduce-the-results) — every step, in order
+2. [Overview](#overview)
+3. [What we tested (summary)](#what-we-tested-summary)
+4. [Data](#data) — locations, split, [annotation notes](#annotation-notes)
+5. [Audio features](#audio--featuresaudio)
+6. [Video features](#video--featuresvideo)
+7. [Feature files](#outputs)
+8. [Extraction commands](#commands)
+9. [Reference extraction environment](#reference-extraction-environment)
+10. [Repository structure](#structure)
+11. [Known limitations](#known-limitations)
+12. [Video feature processing](#video-feature-processing)
+13. [BiGRU model — solos + instrument](#bigru-model--solos--instrument) — training, decoding, semi-HMM, metrics, baselines
     - [Test set](#test-set-scriptsevaluatepy-run-once)
     - [Two scores: strict and with the intro/solo rule](#two-scores-strict-and-with-the-introsolo-rule)
     - [Error diagnosis](#error-diagnosis-scriptsdiagnose_errorspy)
@@ -39,7 +40,66 @@ recordings annotated with their structure, solos and solo instruments. Our bound
     - [TCN track](#tcn-track-temporal-convolutions-instead-of-the-bigru)
     - [Removed experiments: Foote novelty, XGBoost judge, Demucs stems](#experiments-removed-from-the-code-foote-novelty-xgboost-judge-demucs-stems)
     - [Tracks never merged: video_rel, song-centred audio, musician identity](#tracks-never-merged-video_rel-song-centred-audio-musician-identity)
-13. [Future work](#future-work) — video features not tested yet
+14. [Future work](#future-work) — video features not tested yet
+
+## Reproduce the results
+
+Every step, in order, with the commands used for the report. Run them from the repository folder; details are
+in the sections linked at each step.
+
+**0. Install** (Python 3.12, `ffmpeg` in the PATH; see [Reference extraction environment](#reference-extraction-environment)):
+
+```powershell
+uv venv .venv --python 3.12
+uv pip install --python .venv\Scripts\python.exe -r requirements.txt -e .
+uv pip install --python .venv\Scripts\python.exe --reinstall-package torch --reinstall-package torchvision --reinstall-package torchaudio torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu128
+```
+
+**1. Point to the data.** The videos are not in the repository (see *Data access* above). Copy `.env.example` to
+`.env` and set `MJF_DATA_ROOT` to the folder that holds `raw/video/` (see [Data](#data)). The annotations and the
+split are versioned in `annotations/solos_timecodes_split.csv`. If you received the feature cache instead of the
+videos, unpack it into `data/features/` and skip step 2.
+
+**2. Extract the features** (about 2 h on one GPU; videos already done are skipped; see [Commands](#commands)):
+
+```powershell
+.\scripts\extract_all.ps1
+```
+
+**3. Train the final model** (about 15 min per seed). `--modalities mert,panns,video` is required: the default
+configuration also adds `panns_ctx`. The YouTube videos (split `train`) are always used for training, the test
+set is never loaded, and the two decoders are tuned fold by fold at the end (`semihmm_report.json`):
+
+```powershell
+.venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns,video --seed 1 --name bigru_mert_panns_video_yt_seed1
+.venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns,video --seed 2 --name bigru_mert_panns_video_yt_seed2
+.venv\Scripts\python.exe scripts/train.py --folds all --modalities mert,panns,video --seed 3 --name bigru_mert_panns_video_yt_seed3
+.venv\Scripts\python.exe scripts/compare_runs.py final="outputs/runs/bigru_mert_panns_video_yt_seed*"
+```
+
+**4. Baselines and error analysis** (validation only):
+
+```powershell
+.venv\Scripts\python.exe scripts/train_baseline.py --folds all --modalities mert,panns,video --name logreg_mert_panns_video_v2
+.venv\Scripts\python.exe scripts/train_baseline.py --folds all --modalities mert,panns,video --context-s 16 --name logreg_ctx16_mert_panns_video_v2
+.venv\Scripts\python.exe scripts/eval_semihmm.py --run outputs/runs/logreg_mert_panns_video_v2
+.venv\Scripts\python.exe scripts/eval_semihmm.py --run outputs/runs/logreg_ctx16_mert_panns_video_v2
+.venv\Scripts\python.exe scripts/diagnose_errors.py --run outputs/runs/bigru_mert_panns_video_yt_seed3
+```
+
+**5. Test set, once, at the end** (seed with the best validation score, semi-HMM; see [Test set](#test-set-scriptsevaluatepy-run-once)):
+
+```powershell
+.venv\Scripts\python.exe scripts/evaluate.py --run outputs/runs/bigru_mert_panns_video_yt_seed3 --decoder semi_hmm
+```
+
+**6. Use the model on a new video** (features computed on the fly; output: start, end, instrument, confidence):
+
+```powershell
+.venv\Scripts\python.exe scripts/predict.py --run outputs/runs/bigru_mert_panns_video_yt_seed3 --video "C:\path\to\concert.mp4"
+```
+
+Tests on synthetic data, without any video: `.venv\Scripts\python.exe -m pytest`.
 
 ## Overview
 
@@ -709,7 +769,7 @@ falls within ± tolerance of an annotated start (end), with one-to-one matching,
 first); writes `<run>/boundary_report.json`.
 
 ```powershell
-.venv\python.exe scripts/boundary_report.py --run outputs/runs/bigru_mert_panns_video
+.venv\Scripts\python.exe scripts/boundary_report.py --run outputs/runs/bigru_mert_panns_video
 ```
 
 Best model (`bigru_mert_panns_video`, semi-HMM fold by fold, 76 videos, 180 solos, F1 inst 0.635):
