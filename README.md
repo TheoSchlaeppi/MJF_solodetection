@@ -353,6 +353,7 @@ src/solodetection/
   baselines/          zero-shot instrument (PANNs + CLIP), logistic regression without a temporal model
   utils/              paths ($MJF_DATA_ROOT), config
 annotations/          solos_timecodes.csv (original), solos_timecodes_split.csv (split + hand fixes)
+reports/              digital_ethics_canvas.pdf (ethical risk assessment)
 tests/                tests on synthetic data
 ```
 
@@ -364,6 +365,11 @@ tests/                tests on synthetic data
 - Old videos (low resolution): body keypoints and instruments are less reliable; the reliability
   features signal this to the model.
 - The director often cuts to the soloist 1-3 s late: the bidirectional BiGRU has to compensate for it.
+
+**Ethical risks**: assessed with the EPFL Digital Ethics Canvas, filled in for this project in
+[`reports/digital_ethics_canvas.pdf`](reports/digital_ethics_canvas.pdf). Main risk: privacy. Pose tracking follows
+every visible person, audience included, and the musician-identity track (archived, not in main) computed face
+embeddings. The final model only uses aggregated statistics per 0.5 s window, with no face or identity.
 
 ## Video feature processing
 
